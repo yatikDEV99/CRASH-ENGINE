@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Editor — Crash Engine</title>
+  <meta name="description" content="Crash Engine editor: snap blocks, run your game and publish it in one click.">
+  <link rel="icon" type="image/png" href="assets/logo-64.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="page-editor">
+  <header class="topbar">
+    <a class="brand" href="index.html" title="Back to home">
+      <img class="brand-logo" src="assets/logo-256.png" alt="Crash Engine">
+      <span class="brand-name">Crash Engine</span>
+    </a>
+    <input id="proj-title" class="title-input" maxlength="60" placeholder="Project title" aria-label="Project title" autocomplete="off">
+    <div class="topbar-actions">
+      <button id="btn-undo" class="iconbtn" type="button" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+      <button id="btn-redo" class="iconbtn" type="button" title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
+      <button id="btn-new" class="btn top ghost" type="button">New</button>
+      <button id="btn-open" class="btn top ghost" type="button">My Projects</button>
+      <button id="btn-save" class="btn top ghost" type="button" title="Save now — in this browser and in your account (Ctrl+S)">Save</button>
+      <button id="btn-help" class="btn top ghost" type="button" title="Quick help">?</button>
+      <button id="btn-account" class="account-btn" type="button" title="Your Crash Engine account">Sign in</button>
+      <button id="btn-publish" class="btn top primary" type="button">Publish</button>
+    </div>
+  </header>
+
+  <main class="ide">
+    <aside class="palette" id="palette" aria-label="Block palette">
+      <nav class="cats" id="cats"></nav>
+      <div class="palette-list" id="palette-list"></div>
+    </aside>
+
+    <section class="workspace-wrap" aria-label="Code workspace">
+      <div id="workspace" class="workspace">
+        <div id="scripts" class="scripts"></div>
+      </div>
+    </section>
+
+    <aside class="stage-pane" aria-label="Stage and sprites">
+      <div class="stage-card">
+        <div class="stage-top">
+          <div class="stage-run">
+            <button id="btn-flag" class="run-btn flag" type="button" title="Run (green flag)">🏁</button>
+            <button id="btn-stop" class="run-btn stop" type="button" title="Stop">⏹</button>
+          </div>
+          <label class="backdrop-pick">Backdrop
+            <select id="backdrop-select" aria-label="Backdrop"></select>
+          </label>
+          <button id="btn-bg-store" class="iconbtn" type="button" title="Backdrop store — pick a ready-made scene" aria-label="Backdrop store">🛍️</button>
+          <button id="btn-bg-paint" class="iconbtn" type="button" title="Paint a backdrop" aria-label="Paint a backdrop">🎨</button>
+          <button id="btn-fullscreen" class="iconbtn" type="button" title="Fullscreen stage">⛶</button>
+        </div>
+        <div class="stage-box">
+          <canvas id="stage" width="480" height="360"></canvas>
+        </div>
+        <div class="sprites-area">
+          <div class="sprites-head">Sprites <span class="muted">click one to code it</span></div>
+          <div id="sprite-list" class="sprite-list"></div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <div id="modal-root" class="modal-root"></div>
+  <div id="toast-root"></div>
+
+  <script src="js/config.js"></script>
+  <script src="js/assets.js"></script>
+  <script src="js/blocks.js"></script>
+  <script src="js/runtime.js"></script>
+  <script src="js/painter.js"></script>
+  <script src="js/mantle.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/editor.js"></script>
+</body>
+</html>

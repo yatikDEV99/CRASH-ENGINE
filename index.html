@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crash Engine — build games with blocks & publish them in one click</title>
+  <meta name="description" content="Crash Engine is a Scratch-style block coding studio in your browser. Snap blocks, make games, publish and remix instantly. Free — create an account to save games to your account and publish them.">
+  <link rel="icon" type="image/png" href="assets/logo-64.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="page-home">
+  <header class="site-nav">
+    <a class="brand" href="index.html">
+      <img class="brand-logo" src="assets/logo-256.png" alt="Crash Engine logo">
+      <span class="brand-name">Crash Engine</span>
+    </a>
+    <nav class="nav-links" aria-label="Main">
+      <a href="#games">Community games</a>
+      <a href="#starters">Starter games</a>
+      <a href="#how">How it works</a>
+    </nav>
+    <div class="nav-cta">
+      <a class="btn primary" href="editor.html?new=1">Create a game</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="hero-glow g1"></div>
+      <div class="hero-glow g2"></div>
+      <div class="hero-copy">
+        <div class="eyebrow">💥 Scratch-style coding · zero setup · free</div>
+        <h1>Snap blocks.<br>Make games.<br><span class="grad">Publish in one click.</span></h1>
+        <p class="lede">Crash Engine is a playful game studio that runs right in your browser. Build with blocks like Scratch, then publish, share and remix instantly. Projects are saved in this browser and in your own account — no install, no servers to babysit.</p>
+        <div class="hero-actions">
+          <a class="btn primary big" href="editor.html?new=1">Start creating →</a>
+          <a class="btn ghost big" href="#games">Play community games</a>
+        </div>
+        <div class="hero-perks">
+          <span>💾 Saved in your account</span>
+          <span>⚡ One-click publish</span>
+          <span>🔁 Remix anything</span>
+          <span>🕹️ Arcade physics</span>
+          <span>🎨 Painter &amp; 300+ assets</span>
+          <span>🛠️ Maker blocks: easy → pro</span>
+          <span>↩️ Undo &amp; redo</span>
+        </div>
+      </div>
+      <div class="hero-art">
+        <div class="hero-card">
+          <img src="assets/logo-256.png" alt="Crash Engine gear and blocks logo">
+          <div class="hero-chips" aria-hidden="true">
+            <span class="chip c1">when 🏁 clicked</span>
+            <span class="chip c2">forever</span>
+            <span class="chip c3">if touching ⭐ ?</span>
+            <span class="chip c4">change score by 1</span>
+            <span class="chip c5">broadcast dance</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="games" class="section">
+      <div class="section-head">
+        <div>
+          <h2>Community games</h2>
+          <p class="muted">Published by makers like you and stored on MantleDB. Press play, or open any game in the editor to remix it.</p>
+        </div>
+        <div class="games-tools">
+          <input id="games-search" class="search-input" type="search" placeholder="🔍 Search community games…" autocomplete="off" spellcheck="false" aria-label="Search community games">
+          <button id="btn-refresh" class="btn ghost-dark small" type="button">↻ Refresh</button>
+        </div>
+      </div>
+      <div id="games-grid" class="card-grid" aria-live="polite"></div>
+      <div id="games-status" class="status-line"></div>
+    </section>
+
+    <section id="starters" class="section">
+      <div class="section-head">
+        <div>
+          <h2>Starter games</h2>
+          <p class="muted">Built into Crash Engine. Play them, then open one in the editor to see exactly how it works.</p>
+        </div>
+      </div>
+      <div id="demos-grid" class="card-grid"></div>
+    </section>
+
+    <section id="how" class="section how">
+      <div class="section-head">
+        <div>
+          <h2>How it works</h2>
+          <p class="muted">Three steps from idea to a game your friends can play.</p>
+        </div>
+      </div>
+      <div class="how-grid">
+        <div class="how-card">
+          <div class="how-num">1</div>
+          <h3>Snap blocks together</h3>
+          <p>Drag colorful blocks from Motion, Looks, Sound, Events, Control, Sensing, Operators, Variables, Pen, 🕹️ Arcade and 🛠️ Maker. Arcade gives you gravity, jumping, lives and clones; Maker blocks are sorted 🟢 easy → 🟡 medium → 🔴 pro. Reporters drop right into inputs.</p>
+        </div>
+        <div class="how-card">
+          <div class="how-num">2</div>
+          <h3>Draw, paint &amp; hit the green flag</h3>
+          <p>Pick from 300+ sprites and backdrops in the Asset Store, or open the 🎨 Painter to draw your own pixel art. Test your game on the stage: jump with space, bounce off edges, catch coins, flash and shake the screen, draw with the pen.</p>
+        </div>
+        <div class="how-card">
+          <div class="how-num">3</div>
+          <h3>Publish &amp; share</h3>
+          <p>Pick a 🎮 game logo, then publish in one click to MantleDB and get a link plus embed code. Your game appears in the Community games list, where anyone can search for it, play it or remix it. Publishing needs only a free Crash Engine account.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p><strong>Crash Engine</strong> — build games with blocks. Games are stored on <a href="https://mantledb.sh" target="_blank" rel="noopener">MantleDB</a> and the site is hosted for free on GitHub Pages.</p>
+    <p class="muted small">Your projects are auto-saved in this browser, and also saved in your account when you're signed in. Published games are public — don't share personal info in them.</p>
+  </footer>
+
+  <script src="js/config.js"></script>
+  <script src="js/assets.js"></script>
+  <script src="js/blocks.js"></script>
+  <script src="js/mantle.js"></script>
+  <script src="js/demo-games.js"></script>
+  <script src="js/gallery.js"></script>
+</body>
+</html>

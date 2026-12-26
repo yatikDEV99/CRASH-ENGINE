@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Play — Crash Engine</title>
+  <meta name="description" content="Play a Crash Engine game right in your browser, then remix it in the editor.">
+  <link rel="icon" type="image/png" href="assets/logo-64.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="page-play">
+  <header class="site-nav">
+    <a class="brand" href="index.html">
+      <img class="brand-logo" src="assets/logo-256.png" alt="Crash Engine logo">
+      <span class="brand-name">Crash Engine</span>
+    </a>
+    <nav class="nav-links" aria-label="Main">
+      <a href="index.html#games">Community games</a>
+      <a href="index.html#starters">Starter games</a>
+    </nav>
+    <div class="nav-cta">
+      <a class="btn primary" href="editor.html?new=1">＋ Make your own</a>
+    </div>
+  </header>
+
+  <main class="play-wrap">
+    <section id="play-card" class="play-card" hidden>
+      <div class="play-info">
+        <div class="play-badges"><span id="play-badge" class="badge">Community game</span></div>
+        <div class="play-title-row">
+          <span id="play-logo" class="play-logo" hidden></span>
+          <h1 id="play-title"></h1>
+        </div>
+        <div id="play-author" class="play-author"></div>
+        <p id="play-desc" class="play-desc"></p>
+        <div class="play-actions">
+          <button id="play-remix" class="btn primary" type="button">🔁 Remix in editor</button>
+          <button id="play-copy" class="btn ghost-dark" type="button">Copy link</button>
+        </div>
+        <div class="play-tip muted small">Click the <b>🏁</b> green flag on the stage to start. Click <b>⏹</b> to stop. On a keyboard: arrow keys, space and letters work as inputs.</div>
+      </div>
+      <div class="play-stage-col">
+        <div class="stage-card">
+          <div class="stage-top">
+            <div class="stage-run">
+              <button id="btn-flag" class="run-btn flag" type="button" title="Start (green flag)">🏁</button>
+              <button id="btn-stop" class="run-btn stop" type="button" title="Stop">⏹</button>
+            </div>
+            <div id="stage-label" class="stage-label muted small">Click 🏁 to run</div>
+          </div>
+          <div class="stage-box">
+            <canvas id="stage" width="480" height="360"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="play-loading" class="play-loading">
+      <div class="spinner" aria-hidden="true"></div>
+      <p>Loading game…</p>
+    </section>
+
+    <section id="play-error" class="play-error" hidden>
+      <div class="play-error-emoji">🧩</div>
+      <h1>Game not found</h1>
+      <p id="play-error-text">We couldn't find that game. It may have been removed, or the link is wrong.</p>
+      <div class="play-error-actions">
+        <a class="btn primary" href="index.html#games">Browse community games</a>
+        <a class="btn ghost-dark" href="editor.html?new=1">Make your own game</a>
+      </div>
+    </section>
+  </main>
+
+  <script src="js/config.js"></script>
+  <script src="js/assets.js"></script>
+  <script src="js/blocks.js"></script>
+  <script src="js/runtime.js"></script>
+  <script src="js/mantle.js"></script>
+  <script src="js/demo-games.js"></script>
+  <script src="js/player.js"></script>
+</body>
+</html>
