@@ -1,16 +1,26 @@
-/* Crash Engine — tiny MantleDB client (https://mantledb.sh).
- * MantleDB is a hosted JSON key-value store reached over plain HTTP.
+/* Crash Engine — data store client.
+ *
+ * A tiny JSON key-value store reached over plain HTTP (the endpoint lives in
+ * js/config.js → storeBase). Every entry is a small JSON document:
  *
  *   GET    /v2/list/:ns              -> list entries
- *   GET    /v2/:ns/*path             -> read entry (public_read entries need no key)
- *   POST   /v2/:ns/*path             -> write entry (needs X-Mantle-Key if namespace is claimed)
+ *   GET    /v2/:ns/*path             -> read entry
+ *   POST   /v2/:ns/*path             -> write entry
  *   PUT    /v2/visibility/:ns/*path  -> { public_read: true } makes an entry world-readable
  *   DELETE /v2/:ns/*path             -> delete entry
+ *
+ * Paths used by the site:
+ *   games/<slug>                    published, playable games (public)
+ *   accounts/<username>             account record + project index (public)
+ *   projects/<username>/<projectId> full saved projects (public)
+ *
+ * When the Crash Engine server is running, AI credits and owner tools are
+ * handled there instead of here.
  */
 (function (global) {
   'use strict';
 
-  const KEY_STORAGE = 'crash.mantleKey';
+  const KEY_STORAGE = 'crash.storeKey';
   const NS_STORAGE = 'crash.namespaceOverride';
   const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -19,7 +29,7 @@
   }
 
   function base() {
-    return String(cfg().mantleBase || 'https://mantledb.sh').replace(/\/+$/, '');
+    return String(cfg().storeBase || '').replace(/\/+$/, '');
   }
 
   function ns() {
@@ -36,6 +46,7 @@
     try {
       if (key) localStorage.setItem(KEY_STORAGE, key);
       else localStorage.removeItem(KEY_STORAGE);
+      try { localStorage.removeItem(LEGACY_KEY_STORAGE); } catch (e) { /* ignore */ }
     } catch (e) { /* ignore */ }
   }
 
@@ -81,7 +92,7 @@
     const headers = {};
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     const key = opts.key !== undefined ? opts.key : getKey();
-    if (key && opts.auth !== false) headers['X-Mantle-Key'] = key;
+    if (key && opts.auth !== false) headers[cfg().storeKeyHeader || 'X-Store-Key'] = key;
     let res;
     try {
       res = await fetch(url, {
@@ -91,7 +102,7 @@
         cache: 'no-store'
       });
     } catch (e) {
-      const err = new Error('Could not reach MantleDB. Check your internet connection.');
+      const err = new Error('Could not reach the game storage service. Check your internet connection.');
       err.network = true;
       throw err;
     }
@@ -100,7 +111,7 @@
     return data;
   }
 
-  const Mantle = {
+  const Store = {
     SLUG_RE,
     namespace: ns,
     getKey,
@@ -190,6 +201,9 @@
       out.author = String(out.author || 'Anonymous').slice(0, 40);
       out.title = String(out.title || 'Untitled game').slice(0, 60);
       out.description = String(out.description || '').slice(0, 400);
+      delete out.logo; // the logo is stored as a separate, size-limited style value below
+      const clean = cleanLogo(project.logo);
+      if (clean) out.logo = clean;
 
       // Pick a unique slug. Updating a game you already published keeps its slug.
       const baseSlug = slugify(out.title);
@@ -226,7 +240,7 @@
         } catch (e) { /* visibility may already be public; ignore */ }
       } catch (e) {
         if (e.status === 413) {
-          const err = new Error('This game is too big for MantleDB\'s free tier (64 KB per entry). Remove some sprites or shorten text.');
+          const err = new Error('This game is too big for the free storage limit (64 KB per entry). Remove some sprites or shorten text.');
           err.tooBig = true;
           throw err;
         }
@@ -262,6 +276,19 @@
     p.description = typeof p.description === 'string' ? p.description : '';
     p.stage = Object.assign({ backdrop: 'sky' }, p.stage || {});
     p.variables = Array.isArray(p.variables) ? p.variables : [];
+    p.lists = (Array.isArray(p.lists) ? p.lists : [])
+      .filter(l => l && typeof l === 'object')
+      .slice(0, 40)
+      .map((l, i) => ({
+        id: (typeof l.id === 'string' && /^[a-zA-Z0-9_-]{1,40}$/.test(l.id)) ? l.id : ('l' + i),
+        name: String(l.name || ('list' + (i + 1))).slice(0, 40),
+        items: (Array.isArray(l.items) ? l.items : []).slice(0, 500).map(v => {
+          if (typeof v === 'number' && isFinite(v)) return v;
+          if (typeof v === 'string') return v.slice(0, 200);
+          if (typeof v === 'boolean') return v ? 'true' : 'false';
+          return '';
+        })
+      }));
     p.broadcasts = Array.isArray(p.broadcasts) ? p.broadcasts : [];
     p.assets = (Array.isArray(p.assets) ? p.assets : [])
       .filter(a => a && typeof a === 'object' && typeof a.id === 'string' && /^[a-zA-Z0-9_-]{1,60}$/.test(a.id) &&
@@ -274,10 +301,42 @@
         w: num(a.w, 0), h: num(a.h, 0),
         kind: (a.kind === 'backdrop' || a.kind === 'logo' || a.kind === 'pixel' || a.kind === 'sprite') ? a.kind : 'sprite'
       }));
+    p.animations = normalizeAnimations(p.animations, p.assets);
     p.logo = cleanLogo(p.logo);
     p.sprites = (Array.isArray(p.sprites) ? p.sprites : []).map((s, i) => normalizeSprite(s, i));
     if (!p.sprites.length) p.sprites.push(normalizeSprite({}, 0));
     return p;
+  }
+
+  /** Frame-by-frame animations: [{ id, name, fps, loop, frames:[emoji | "asset:<id>"] }]. */
+  function normalizeAnimations(list, assets) {
+    const assetIds = new Set((assets || []).map(a => a && a.id).filter(Boolean));
+    const usedIds = new Set();
+    const out = [];
+    (Array.isArray(list) ? list : []).forEach((raw, i) => {
+      if (!raw || typeof raw !== 'object' || out.length >= 40) return;
+      let id = (typeof raw.id === 'string' && /^[a-zA-Z0-9_-]{1,40}$/.test(raw.id)) ? raw.id : ('a' + i);
+      if (usedIds.has(id)) { let n = 2; const b = id; while (usedIds.has(id)) id = (b + '_' + (n++)).slice(0, 40); }
+      usedIds.add(id);
+      const name = (typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : ('Animation ' + (out.length + 1))).slice(0, 30);
+      const fpsNum = Number(raw.fps);
+      const fps = Math.max(1, Math.min(60, Math.round(isFinite(fpsNum) ? fpsNum : 8)));
+      const frames = [];
+      (Array.isArray(raw.frames) ? raw.frames : []).forEach(v => {
+        if (typeof v !== 'string' || frames.length >= 48) return;
+        const s = v.trim();
+        if (!s) return;
+        if (s.indexOf('asset:') === 0) {
+          const aid = s.slice(6);
+          if (assetIds.has(aid)) frames.push(s);
+          return;
+        }
+        if (s.length <= 24 && !/[<>"'&\u0000-\u001f]/.test(s)) frames.push(s);
+      });
+      if (!frames.length) frames.push('😀');
+      out.push({ id: id, name: name, fps: fps, loop: raw.loop !== false, frames: frames });
+    });
+    return out;
   }
 
   function cleanLogo(v) {
@@ -307,6 +366,6 @@
     return isFinite(n) ? n : d;
   }
 
-  Mantle.normalizeGame = normalizeGame;
-  global.Mantle = Mantle;
+  Store.normalizeGame = normalizeGame;
+  global.CrashStore = Store;
 })(window);

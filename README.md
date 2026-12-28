@@ -1,260 +1,332 @@
-# 💥 Crash Engine
+# Crash Engine
 
-A Scratch-style block-coding studio that runs entirely in the browser. Snap blocks together, run your game on the stage, publish it in one click, and remix anything the community shares. No build step, no dependencies, no backend of your own — just static files plus [MantleDB](https://mantledb.sh) as a hosted JSON store.
+A Scratch-style 2D block-coding studio: snap blocks together, run your game on the stage, publish it with one click, and now build whole games from a sentence with the **AI builder**. Four pages, zero build step:
 
-![Logo](assets/logo-256.png)
+| Page | What it does |
+| --- | --- |
+| `index.html` | Home + **Community games** gallery (search, play, remix). |
+| `editor.html` | The block editor: palette, workspace, stage, sprites, Painter, Asset Store, publishing, AI widget. |
+| `play.html?id=<slug>` | Full-screen player for a published game (`?embed=1` for iframes). |
+| `owner.html` | **Owner panel** (served by the included Node server): every account, AI credits, published games. |
 
-## What you can do
+---
 
-- **Build with blocks** — Motion, Looks, Sound, Events, Control, Sensing, Operators, Variables, Pen, 🕹️ **Arcade** and 🛠️ **Maker**. Drag blocks from the palette, drop reporters into inputs, nest loops and conditions.
-- **🕹️ Arcade blocks (MakeCode-Arcade style)** — gravity, jump power, jump, velocity x/y, on ground?, ground level, lives, out of lives?, shake screen, flash screen, `when touching [sprite/edge/mouse]`, and clones (`create clone of`, `when I start as a clone`, `delete this clone`). **Gravity is on by default (1) for every sprite** so sprites fall and land on the ground line at y = -140 and `jump` works straight away. For top-down or Scratch-style games, put `set gravity to 0` at the top of the script (the classic starter games do this).
-- **🛠️ Maker blocks, sorted easy → pro** — the palette shows 🟢 Easy / 🟡 Medium / 🔴 Pro headings:
-  - Easy: ease glide to x/y, wait until key pressed, chance of %, uppercase, lowercase, clamp, point towards, is between
-  - Medium: round to decimal places, replace text, save value in slot, value in slot, math functions (sqrt, abs, floor, ceiling, log, ln, sin, cos, tan)
-  - Pro: text matches regex pattern, lerp, bitwise ops (AND/OR/XOR/shift), random id
-- **🎨 Painter** — draw your own pixel art: pencil, eraser, fill bucket, line, rectangle, ellipse, color picker, 32 colors + custom color, brush sizes 1/2/4/8, mirror mode, undo, clear. Sprites are 32×32, backdrops 480×360, game logos 64×64. Open it with 🎨 on a sprite card, the 🎨 backdrop button, or from the Asset Store / publish dialog.
-- **🛍️ Asset Store** — **313 built-in assets**: 259 emoji sprites, 24 hand-made pixel-art SVGs (slime, coin, bomb, knight, ship, ghost…) and 30 SVG scene backdrops, with tabs and search. Click **＋ Add sprite**, the 🛍️ backdrop button, or **🛍️ Pick icon** in the publish dialog. Picked assets are copied into the project, so games stay self-contained.
-- **Sprites & stage** — multiple sprites with emoji or embedded image costumes, built-in or embedded image backdrops, x/y/direction/size/visible controls, sound effects, fullscreen stage.
-- **🏷️ Game logo at publish** — pick an emoji, a pixel icon, or paint a logo; it shows on the Community games card and on the play page.
-- **🔎 Community game search** — the Community games section has a search box (title, author, description, slug) with a live "N of M games" count.
-- **Extras beyond Scratch** — one-click publish, one-click remix, undo/redo for blocks, sprites, inputs and workspace drags, starter games, embed snippets, copy-link, keyboard shortcuts.
-- **Accounts** — sign up with a display name, username and password. Publishing requires an account, and games show your display name as the author. There is also a built-in **owner account** (see below).
-- **Saved in two places** — every project is saved **locally in the browser** automatically, and when you are signed in it is **also saved in your account** on MantleDB. Sign in on another device and your projects are there too (Editor → **My projects**).
-- **Play & remix** — the home page lists published games; `play.html?id=<slug>` plays one; remix copies it into the editor as a fresh project of your own. **Starter games** (Star Catcher, Dance Party, Pen Painter, Sky Hopper) are built into the site, are not published to MantleDB, and therefore show no publish date.
+## Two ways to run it
 
-## Run it locally
+### 1. Full mode — with the Crash Engine server (recommended)
 
-It is all static files, so any static server works:
+```bash
+node server/server.js          # needs Node 18+ (no npm install; zero dependencies)
+# → http://127.0.0.1:8787/editor.html
+# → http://127.0.0.1:8787/owner.html   (owner panel)
+```
+
+The server does three jobs:
+
+* serves every page in this folder (it **never** serves `server/`, dotfiles or `keys.json`);
+* holds the AI provider key, the block compiler and the daily credit ledger — the browser only talks to `/api/*`;
+* runs the owner panel with real server-side checks.
+
+Server configuration lives in **`server/keys.json`** (copy `server/keys.example.json`, fill in real values, keep it private):
+
+| Key | Meaning |
+| --- | --- |
+| `aiKey`, `aiBase`, `aiAuthHeader`, `models` | Your AI provider endpoint, key, auth header name and model list (tried in order). |
+| `ownerKey` | Long random secret that unlocks `/owner.html`. It is **not** the `yatik_anand` password. |
+| `tokenSecret` | Random string used to sign session tokens. Keep it stable so sessions survive restarts. |
+| `ownerUsername` | Which account gets unlimited credits and the owner role (default `yatik_anand`). |
+| `port`, `host` | Default `8787` on `127.0.0.1` (localhost only). |
+| `storeBase`, `namespace` | Shared JSON store for accounts, projects and published games (same as `js/config.js`). |
+| `dailyCredits` | Credits per player per day (default **10**). |
+| `globalDailyCap` | Total AI games all players may generate per day (default **300**). The owner is not counted. |
+| `maxPromptChars` | Prompt length limit (default 500). |
+| `cooldownMs` | Minimum gap between two player generations (default 2500). |
+| `maxOutputTokens`, `projectInputMaxChars`, `requestTimeoutMs`, `totalBudgetMs` | AI call limits (output cap, how much of the current game is sent with a change request — default **24000** compact characters; bigger games are refused with “no credit used” instead of being cut in half — per-try timeout, total budget across models). |
+
+Environment overrides (useful on a host): `CRASH_AI_KEY`, `CRASH_OWNER_KEY`, `CRASH_TOKEN_SECRET`, `CRASH_PORT`, `CRASH_HOST`, `CRASH_AI_API_BASE`, `CRASH_AI_AUTH_HEADER`, `CRASH_AI_MODELS`, `CRASH_OWNER_USERNAME`, `CRASH_STORE_BASE`, `CRASH_NAMESPACE`, `CRASH_DATA_DIR`, `CRASH_KEYS_FILE`, `CRASH_LOG_PROMPTS=1`. When every required value is set by the environment the server runs **without** `server/keys.json` at all (that is how the Railway deployment works).
+
+`server/keys.json` and `server/data/` are git-ignored. **Never** upload the `server/` folder to a static host.
+
+#### Running on Railway (live deployment)
+
+The project is deployed on Railway as project **crash-engine** → service **crash-engine** → environment **production**, with the public domain **https://crash-engine-production.up.railway.app** (`/editor.html`, `/owner.html`).
+
+* **Image:** `Dockerfile` (`node:20-alpine`) copies the pages, `css/`, `assets/`, `js/` and `server/server.js`, exposes port 8080 and runs `node server/server.js`. `.dockerignore` keeps `server/keys.json`, `server/data/` and docs out of the image.
+* **Runtime config:** every secret and setting is a Railway variable on the service — `CRASH_AI_KEY`, `CRASH_AI_API_BASE`, `CRASH_AI_AUTH_HEADER`, `CRASH_AI_MODELS`, `CRASH_OWNER_KEY`, `CRASH_OWNER_USERNAME`, `CRASH_TOKEN_SECRET`, `CRASH_STORE_BASE`, `CRASH_NAMESPACE`, `CRASH_HOST=0.0.0.0`, `CRASH_DATA_DIR=/data`. Nothing secret is baked into the image.
+* **Persistence:** volume `crash-engine-volume` is mounted at `/data`, so `ledger.json` survives restarts and redeploys.
+* **Health check:** `railway.toml` sets the builder to `DOCKERFILE`, the start command to `node server/server.js` and the health check to `/api/health`.
+* **Upload exclusions:** `.railwayignore` keeps `server/keys.json`, `server/data/` and `crash-engine-upload/` out of `railway up` uploads.
+
+Redeploy after changing any file (from this folder):
 
 ```powershell
-cd crash-engine
-python -m http.server 8000 --bind 127.0.0.1
-# open http://127.0.0.1:8000/index.html
+railway login                 # once per machine; opens the browser or use --browserless
+railway link                  # once per folder: choose crash-engine / production / crash-engine
+railway up --ci               # build the image, deploy and stream build logs
 ```
 
-(Opening `index.html` directly via `file://` works for most things, but a local server is recommended so `localStorage` and fetch behave consistently.)
+Change a secret or setting without touching files:
 
-## Deploy to GitHub Pages
-
-`index.html` alone is **not** enough — it loads the CSS, JavaScript and logo images from the other files. Every file and folder in `crash-engine/` must be uploaded, keeping the same folder layout:
-
-```
-index.html  editor.html  play.html  .nojekyll  README.md
-css/style.css
-js/config.js  js/assets.js  js/blocks.js  js/runtime.js  js/painter.js
-js/demo-games.js  js/mantle.js  js/auth.js  js/editor.js  js/gallery.js  js/player.js
-assets/logo.png  assets/logo-256.png  assets/logo-64.png
+```powershell
+railway variable set CRASH_OWNER_KEY --stdin --service crash-engine   # paste value, then Ctrl+Z + Enter on Windows
+railway redeploy --service crash-engine
 ```
 
-**Option A — upload in the browser (no git needed):**
+Useful checks: `railway status --json`, `railway deployment list --json`, `railway logs --service crash-engine`, `railway domain list --service crash-engine`, `railway volume list --json`. The Railway CLI (`@railway/cli`) is installed globally; on Windows PowerShell where `npm.ps1` is blocked, run `& "$env:APPDATA\npm\railway.cmd"` instead of bare `railway`.
 
-1. On GitHub create a new repository (e.g. `crash-engine`), **Public**.
-2. On the empty repo page click **uploading an existing file**.
-3. Drag the **contents** of your `crash-engine` folder into the page — `index.html`, `editor.html`, `play.html`, the `css` folder, the `js` folder and the `assets` folder (drag the folders themselves; GitHub keeps their paths). Make sure `.nojekyll` is included if you can see hidden files (it is not strictly required, but avoids Jekyll processing).
-4. Write a commit message and click **Commit changes**.
-5. Go to **Settings → Pages**, under **Build and deployment** choose **Deploy from a branch**, branch `main`, folder `/ (root)`, then **Save**.
-6. Wait a minute or two. The site is at `https://<your-username>.github.io/<repo>/` — test `.../editor.html?new=1` and `.../index.html`.
+**Do not** add `Dockerfile`, `.dockerignore`, `.railwayignore`, `railway.toml` or `server/` to the static `crash-engine-upload` folder — that folder stays a pure static mirror for GitHub Pages.
 
-**Option B — with git:**
+### 2. Static mode — GitHub Pages / any static host
 
-1. Create a repository, e.g. `crash-engine`, and push the **contents of this folder** (`index.html`, `editor.html`, `play.html`, `css/`, `js/`, `assets/`, `.nojekyll`) to the `main` branch.
-2. On GitHub open **Settings → Pages**.
-3. Under **Build and deployment** choose **Deploy from a branch**, branch `main`, folder `/ (root)`, then **Save**.
-4. Wait a minute or two; the site is at `https://<your-username>.github.io/<repo>/`.
-5. Optionally set `publicUrl` in `js/config.js` (e.g. `https://<your-username>.github.io/crash-engine/`) so "Copy link" / embed snippets always use the public address. Leave it empty and the current page address is used.
+Upload every file **except** `server/`, `.gitignore` and `.nojekyll` (keep `.nojekyll` actually if you use GitHub Pages). Accounts, project sync, publishing, the Painter, Asset Store and starter games work exactly as before (the browser talks to the shared JSON store directly). The AI widget and the owner panel need the server, so in static mode:
 
-All paths in the site are relative, so it works from a repository sub-path as well as a custom domain. The empty `.nojekyll` file tells GitHub Pages not to run Jekyll.
+* the credits chip shows `⚡ offline` and the AI widget explains that the server is not connected;
+* `owner.html` cannot sign in.
 
-### Before going live
+If you host the server yourself, put the same files behind `node server/server.js` and share that address instead.
 
-Open `js/config.js`. The default MantleDB namespace is `crash-engine-games`. **This namespace is unclaimed** (see [Security notes](#security-notes)) — if you want your own space, pick a unique namespace name and change `namespace` in `js/config.js`, then redeploy. Changing the namespace gives you an empty library; existing games in the old namespace are not migrated. To try things in a scratch space without touching real data, run this in the browser console:
+---
+
+## JavaScript view (MakeCode-Arcade style)
+
+The code area has three tabs: **Blocks**, **JavaScript** and **🎬 Animation**. The JavaScript tab shows the selected sprite's scripts as real, editable JavaScript; press **Apply to Blocks** (or `Ctrl/⌘ + Enter`) and it is compiled back into normal blocks - blocks stay the source of truth and the game runs on the same runtime. Switching back to **Blocks** applies pending edits automatically. Mistakes are reported with the exact line and column, the line is highlighted in the editor, and you cannot run or save until the mistake is fixed (or you choose to discard the edits).
 
 ```js
-localStorage.setItem('crash.namespaceOverride', 'crash-engine-playground-xyz');
-location.reload();
+whenFlagClicked(() => {
+  score = 0;
+  listClear("items");
+  forever(() => {
+    if (keyPressed("right arrow")) moveSteps(6);
+    if (touching("edge")) bounceOffEdges();
+  });
+});
+
+whenKeyPressed("space", () => {
+  listAdd("items", pickRandom(1, 6));
+  score += 1;
+  playNote(60, 0.2);
+});
 ```
 
-Remove the key (`localStorage.removeItem('crash.namespaceOverride')`) to go back to the configured namespace.
+* **Events** are top-level calls with a code body: `whenFlagClicked`, `whenKeyPressed("space", ...)`, `whenClicked`, `whenIReceive("go", ...)`, `whenBackdropSwitches("night", ...)`, `whenStartAsClone`, `whenTouching("Enemy", ...)`.
+* **Statements**: `moveSteps(10)`, `say("Hi")`, `turnRight(15)`, `setGravity(0)`, `playNote(60, 0.5)`, `penDown()`, `stamp()` ... every block is a camelCase function. A variable, list or message you mention is created automatically.
+* **Control**: `if / else if / else`, `while (cond) { ... }`, `repeat(10, () => { ... })`, `forever(() => { ... })`, `waitUntil(() => cond)`, `repeatUntil(() => cond, () => { ... })`.
+* **Variables**: `score = 0; score += 1; score -= 2; score++; let lives = 3;` - or `setVar("high score", 0)` / `changeVar("high score", 1)` / `getVar("high score")` for names with spaces.
+* **Lists** take the list name first: `listAdd("items", value)`, `listDelete("items", 3)`, `listInsert("items", value, 2)`, `listSetItem("items", 1, value)`, `listClear("items")`, `listItem("items", 1)`, `listLength("items")`, `listContains("items", value)`, `listIndexOf("items", value)`.
+* **Operators** are normal infix: `+ - * / % ** < <= > >= == != && || !`, plus reporter functions such as `join`, `letterOf`, `lengthOf`, `contains`, `pickRandom`, `round`, `mathOp("sqrt", 9)` and the Maker helpers (`minOf`, `maxOf`, `randomDecimal`, `trim`, `substring`, `startsWith`, `endsWith`, `indexOfText`, ...).
+* **Text**: `showText("Hello!", 0, 80)`, `showTextFor("Ready?", 0, 0, 2)`, `clearText()`, `repeatText("ha", 3)`, `reverseText("abc")`, `capitalizeText("hello world")`, `countText("a", "banana")`, `numberFrom("42")`, `wordOf(2, "hello world")`.
+* **Animation**: `playAnimation("walk", "loop")` (mode `"auto"`, `"loop"` or `"once"`), `stopAnimation()`, and the hat `whenAnimationFinishes(() => { ... })`. The animation name is resolved against your project's animations; passing a new name creates a placeholder animation you can edit in the 🎬 Animation tab.
+* `//` and `/* ... */` comments are allowed; `Tab` inserts two spaces and `Enter` keeps indentation.
+* This is a friendly subset, not the whole language: custom `function`s, `for` loops, `do...while`, classes, template strings, arrays, indexing with `[ ]` and `.push()` are rejected with a clear message pointing at the exact line - use the block functions above instead.
 
-## How accounts work
+Run its tests:
 
-- **Sign up** in the editor (**Sign in → Create account**) with a display name, username (`a–z`, `0–9`, `_`, 3–20 chars) and a password (6+ chars).
-- The password is never stored. A random 16-byte salt is generated and the password is hashed with **PBKDF2-SHA256, 150,000 iterations**, via the browser's Web Crypto API.
-- The account record is stored at `accounts/<username>` in MantleDB:
+```bash
+node server/test-js-code.js
+```
 
-  ```json
-  {
-    "username": "alex_test",
-    "displayName": "Alex Tester",
-    "salt": "…base64…",
-    "hash": "…base64…",
-    "iterations": 150000,
-    "createdAt": 1798284229550,
-    "projects": [
-      { "id": "p1o57t5o", "title": "My first game", "updatedAt": 1798284571555, "slug": null }
-    ]
-  }
-  ```
+### New blocks since v2
 
-- **Signing in** reads `accounts/<username>`, derives the key from the typed password with the stored salt, and compares the hash. The session (`username`, `displayName`, `createdAt`, `role`, **not** the password) is kept in `localStorage['crash.session']` until you sign out.
-- Reserved usernames: `admin`, `crash`, `crash_engine`, `yatik_anand`.
+* **Lists** category: add, delete, insert, replace item, clear, item, length, contains, index of, plus **Make a List** in the palette. Lists live in the project JSON as `lists: [{ id, name, items }]` and the runtime starts each run from the project's copy (normally empty until your code adds to it).
+* **Looks**: go to front layer, go to back layer.
+* **Sound**: play note (pitch) for (secs), set volume to (%).
+* **Events**: when backdrop switches to (backdrop) hat.
+* **Operators**: `^` (power).
+* **Pen**: stamp.
+* **Arcade**: bounce off edges (keep speed).
+* **Maker**: min, max, random decimal, trim, substring, starts with, ends with, index of, plus new math functions asin, acos, atan, exp and 10^.
+* **🔤 Text** category: `show text %TEXT at x %X y %Y`, `show text … for %SECS seconds`, `clear all stage text`, and text helpers — `repeat text %TEXT %TIMES times`, `reverse text %TEXT`, `capitalize text %TEXT`, `count %PART in %TEXT`, `number from %TEXT`, `word %N of %TEXT`. Stage text is big, white with a dark outline, wrapped and centered at stage coordinates (x right, y up); it is cleared by `clear all stage text`, by ⏹ stop, or when its timer runs out.
+* **🎞️ Animation** category: `play animation [ANIM] [MODE]` (mode `as set`, `loop`, `once`), `stop animation`, and the hat `when animation finishes`. Animations are frame-by-frame like MakeCode Arcade — each frame is an emoji or a painted image from your project — and are stored in the project as `animations: [{ id, name, fps, loop, frames }]` (fps 1–60, up to 48 frames, up to 40 in the editor / 20 from the AI).
 
-### Built-in owner account
+The block language now has **153 blocks** (up from 141).
 
-The site has one built-in owner account, created automatically (and idempotently) on MantleDB the first time the editor loads or the owner signs in:
+---
 
-| Field | Value |
-| --- | --- |
-| Display name | **Yatik Anand** |
-| Username | `yatik_anand` |
-| Password | `yatikyt99` |
-| Role | `owner` |
+## 🎬 Animation tab (MakeCode-Arcade style)
 
-- **This password is public** — it sits in `js/auth.js` like all client-side code, along with the pre-computed PBKDF2 hash/salt. Change it in `js/auth.js` (recompute `salt`/`hash`) if you fork the project.
-- The owner account gets a golden **👑 Owner** badge in the account dialog and an **👑 Owner panel** button. The panel lists every account (with saved-project counts) and every published game, and lets the owner:
-  - **delete any account** — removes the account record, every `projects/<username>/*` entry saved in it, and every game it published (cascade). The owner account cannot be deleted.
-  - **delete any published game** by slug.
-- Non-owner accounts never see the Owner panel. **The role check is client-side only** — see [Security notes](#security-notes).
+Open the **🎬 Animation** tab at the top of the code area:
 
-## How projects are saved
+* **＋ New** creates an animation (default `Animation N`, 8 fps, looping, frames `😀 😃 😄`). Pick animations from the dropdown, **✎ Rename** them (blocks that use the animation keep working because they reference its id), or **🗑 Delete** (it warns if blocks still use it).
+* **Frames strip** — click a frame to select it, **double-click** (or select and use the frame tools) to replace it. The frame picker offers every emoji plus any image painted with the 🎨 Painter in your project (`asset:<id>`). Add a frame after the selection, duplicate it, delete it, or move it left/right.
+* **Settings** — **Speed** in fps (1–60), **Loop forever** (off = play once, then restore the sprite's old costume and fire *when animation finishes*).
+* **Preview** — the dark canvas shows the selected frame with its number and fps; **▶ Play / ⏸ Pause** animates it at the chosen speed, and ◀ / ▶ step frame by frame. Playback highlights the active frame in the strip and stops automatically when you leave the tab.
+* **In your game** — go back to 🧩 Blocks, add a sprite's `play animation [name] [as set / loop / once]` block (the dropdown lists the animations from this tab) and press 🏁. Animations are per sprite: clones can play different animations, `stop animation` (or a `switch costume` / `next costume` block) restores the original costume, and a `once` animation triggers `when animation finishes`.
+* Every frame change updates the stage runtime and is **undoable** (Ctrl+Z / Ctrl+Y) and saved with the project. Animations from the AI builder appear here too, ready to tweak.
+* The Animation tab works on the whole project (not one sprite), so the palette is dimmed while it is open; switch back to 🧩 Blocks to drag blocks.
 
-Every project is stored in **both** places:
+---
 
-1. **In this browser** — `localStorage` keys `crash.project.<id>` (full project), `crash.projects` (index) and `crash.lastProject`. Saving happens automatically as you edit, and immediately on **Save** (`Ctrl/⌘+S`).
-2. **In your account** — when signed in, each save is also written to MantleDB at `projects/<username>/<projectId>` and listed in the account's `projects` index. Automatic saves are pushed in the background shortly after they happen (debounced); pressing **Save** waits for the push and tells you whether it succeeded. A failed sync never loses your local copy.
+## ✨ AI builder widget
 
-**My projects** shows two sections: *On this device* and *In your account (@username)*. Projects saved in your account on one device can be opened from any other device after signing in. Deleting from the account keeps the local copy, and vice versa. The account index holds the 60 most recent projects; publishing always syncs the project into the account as well.
+Open it with **✨ AI** or the **⚡ credits chip** in the editor top bar.
 
-The session is per browser, so signing in on another device does not upload that device's existing local projects automatically — use **Save** on each project you want copied into the account.
+* **Small, floating, draggable and resizable.** It docks bottom-right as a compact 340px dialog (max height 78vh / 600px) and can be dragged anywhere by its header (position is remembered), minimised to a slim bar, closed, and docked back by double-clicking the header. Drag the **bottom-right corner** to resize it to any size between 264×210 and 760px wide — the size is remembered. The **⤡** button in the header switches to an extra-small 276×240 preset (**⤢** restores your previous size).
+* **Always edits the open game.** There is no New game / Tweak mode any more: the widget sends the complete current project (sprites, scripts, variables, lists, broadcasts and animations) with every request, so the AI can see the current blocks and change the game that is open in the editor — “add 5 lives”, “make the hero walk with an animation”, “show the score as big text”. It keeps everything you did not ask to change. A new project starts as an empty template, so describing a whole game there builds it inside that project. If no game is open, the widget says so.
+* **Thinking state.** While the server works you see an animated `Thinking…` bubble with a live timer. The prompt box is already free for your next idea.
+* **Preview + code.** Each finished change appears as a card with a **🎮 Preview** tab (a live, auto-running mini stage with 🏁 / ⏹ buttons) and a **🧩 Code** tab (the readable updated block program + Copy); the card meta says `… · updated · 1 credit used`. Only one preview runs at a time; it stops when you switch tabs, minimise, close or ask for another change.
+* **Credits.** The top-bar chip and the widget header show `⚡ 9/10` for players, `⚡ ∞` for the owner, `⚡ offline` without the server. One credit is spent **only after** a valid game is produced; failed, invalid, quota-blocked, cooling-down or busy answers are free.
+* **Daily refill.** Players get 10 credits per day (configurable). Unused credits do not accumulate; the counter refills to the daily allowance at the start of each new day (server local time). The owner account has unlimited credits and does not touch the global cap.
+* **Friendly errors.** Out of credits, global daily cap reached, cooldown countdown, too-long prompt, server busy, session expired (re-opens sign-in) and not connected are explained in the chat; your prompt is put back in the box so you never lose it.
+* **No provider details in the browser.** The key, endpoint and model list live only on the server. The browser only knows `/api/health`, `/api/ai/quota` and `/api/ai/generate`.
 
-### Project format
+### What "code anything" means
 
-`format: "crash-engine/1"`:
+The server sends the AI a complete reference of the Crash Engine block language (`js/ai-code.js` → `manual()`): every block and its alias, arguments, C-block mouths, controls, lists, text, animations, pen, arcade physics, clones, maker blocks, plus recipes and game-design tips. With every request it also sends the current game as compact JSON; the AI answers with the complete updated game JSON:
 
 ```json
-{
-  "format": "crash-engine/1",
-  "id": "p1o57t5o",
-  "publishedSlug": null,
-  "owner": "alex_test",
-  "title": "My first game",
-  "author": "Alex Tester",
-  "description": "",
-  "createdAt": 1798284419979,
-  "updatedAt": 1798284525027,
-  "stage": { "backdrop": "sky" },
-  "variables": [], "broadcasts": [],
-  "assets": [
-    { "id": "a3k9x2", "name": "Slime", "kind": "pixel", "w": 12, "h": 12, "data": "data:image/svg+xml;base64,…" },
-    { "id": "a7q1mz", "name": "My backdrop", "kind": "backdrop", "w": 480, "h": 360, "data": "data:image/png;base64,…" }
-  ],
-  "logo": "data:image/svg+xml;base64,…",
-  "sprites": [
-    { "id": "s2qycq4u", "name": "Cat", "x": 0, "y": 0, "direction": 90, "size": 100, "visible": true,
-      "costume": "🐱", "scripts": [ [ { "id": "b1", "type": "events_whenflagclicked", "inputs": {}, "fields": {} } ] ] }
-  ]
-}
+{"title":"Star Catcher","description":"…","logo":"🐱","backdrop":"night",
+ "variables":[{"name":"score","value":0}],"broadcasts":["start"],
+ "lists":[{"name":"items","items":["a","b"]}],
+ "animations":[{"name":"walk","fps":8,"loop":true,"frames":["🚶","🏃"]}],
+ "sprites":[{"name":"Cat","costume":"🐱","x":0,"y":-120,"direction":90,"size":100,"visible":true,
+   "scripts":[[["whenflagclicked"],["set","score",0],["forever",[["if",["keypressed","right arrow"],[["changex",8]]]]]]]}]}
 ```
 
-- `assets` holds embedded pictures copied from the Asset Store or drawn in the Painter (max 80 on publish, 40 added in the editor). `data` must be a `data:image/...` URI; `kind` is `sprite`, `pixel`, `backdrop` or `logo`.
-- Costumes and backdrops refer to them as `"asset:<id>"`. Emoji costumes and the built-in CSS backdrops work as before.
-- `logo` is either an embedded `data:image/...` picture or a short emoji (≤ 8 characters). URLs and HTML are rejected by `Mantle.cleanLogo`.
+* A block is `["alias", ...args, ...mouths]`; C-blocks (`if`, `if_else`, `repeat`, `forever`, `repeat_until`) take their inner stacks as extra array arguments after the normal arguments.
+* A missing green-flag hat is added automatically; variables and messages used in blocks are created on demand; sprite names in blocks resolve to real sprites.
+* Unknown or malformed blocks are skipped with a visible warning instead of breaking the game.
+* Limits: 20 sprites, 48 scripts per sprite, 900 blocks, nesting depth 14, 12 lists, 20 animations (48 frames each, fps 1–60), prompts ≤ 500 characters, and compact current-game input ≤ `projectInputMaxChars` (default 24000 characters; a game that is too big for one request is refused with a “no credit used” message rather than truncated).
+* Animations in the AI answer are validated and sanitised: frames must be 1–24 character emoji/text (no HTML characters) — `asset:` frame refs from the AI are ignored; an unknown animation name used by a block is auto-created with placeholder frames and a warning.
+* Every updated game is a normal Crash Engine project: real, editable blocks; it opens in the editor, runs on the stage, saves to your account and can be published, remixed and changed again.
+* The server retries up to 3 times when an answer is malformed (it also repairs common bracket / object-style slips), and retries with a reminder when the model returns an empty game. Nothing is charged unless a usable game is returned.
 
-Projects can also be exported to / imported from `.json` files from **My projects**.
+Run the compiler test suite (97 checks: aliases, manual completeness, text/animation blocks, C-blocks, round-trips, limits, malformed input):
 
-## Publishing
-
-- Open a project in `editor.html`, click **Publish**, give it a title and optional description, pick a **game logo** (emoji, pixel icon, or 🎨 paint a 64×64 logo), and confirm. You must be signed in; if you are not, the account dialog opens first and publishing continues afterwards.
-- Published games are stored at `games/<slug>` in the namespace, marked `public_read`, and get the slug from the title (duplicates get `-2`, `-3`, …).
-- The logo is stored in the project as `logo`; the gallery shows it on the game card thumbnail and next to the title, and the play page shows it beside the title. Games without a logo get a default icon.
-- On the home page, the Community games section has a search box that filters by title, author, description, owner and slug (all words must match, case-insensitive) and shows “N of M games match”. No account is needed to search, play or remix.
-- Your project records `owner` (username), `author` (display name) and `publishedSlug`. Publishing again from the same account updates the same game and keeps the link; the dialog switches to **Update game**.
-- When you publish a remix of someone else's game (or open a game that belongs to another account), the original is untouched — you get your own new slug and the original author stays credited on the original.
-- **Remix** from the gallery or a play page clears `owner`, `author` and `publishedSlug`, so a remix starts as your own unpublished project.
-- Share a game with `play.html?id=<slug>` or use the embed snippet generated after publishing:
-
-  ```html
-  <iframe src="https://your-site/play.html?id=<slug>&embed=1" width="520" height="440" style="border:0;border-radius:16px" allowfullscreen></iframe>
-  ```
-
-## Security notes
-
-Be aware of what a purely static, client-side site can and cannot guarantee:
-
-- **Accounts here are convenience-level, not tamper-proof.** Anyone can call the MantleDB HTTP API directly. The default namespace is **unclaimed**, which means anyone who knows its name could write to it (including modifying games, accounts, or project entries) without using this site. The `public_read` flag makes entries readable; the site never relies on a secret key.
-- **Do not reuse an important password.** Passwords are hashed with PBKDF2 in the browser and only the salt/hash are stored, but the account check happens in the browser and the account record itself lives in a namespace that is not access-controlled.
-- **No email recovery, no email verification, no password reset.** If you forget your password the account cannot be recovered.
-- **Ownership checks are client-side.** The UI only offers "Update game" for games your session owns and marks remixes as new copies, but the storage layer itself does not enforce ownership.
-- **The owner role is not real security.** The built-in owner account (`yatik_anand`), its password, its password hash, and the Owner panel checks all live in public JavaScript / `localStorage`. Anyone can read the password, sign in as the owner, or edit `localStorage['crash.session']` to claim `role: "owner"`, and then delete accounts or games through the site. The Owner panel is a convenience for the site owner on a static site, **not** access control. Real protection requires a server that checks sessions before deleting.
-- **Publishing/account writes have no per-user key.** Because the namespace is unclaimed and the site ships no secret, anyone can write any entry via the MantleDB API; the owner tools cannot prevent that and only clean up through the same public API.
-- **Account project entries are world-readable** (needed so a signed-in user can open their projects on another device). Treat them as public, just like published games.
-- **Embedded assets count against MantleDB's 64 KB per-entry limit.** Assets copied from the Asset Store are small SVGs, but a 480×360 painted backdrop or 64×64 painted logo is stored as a PNG data URI and can be tens of KB. Keep painted pictures limited and use the Painter for sprites/logos rather than huge detailed backdrops if you plan to publish. Uploaded files are not accepted — only `data:image/` pictures created by the Painter or the built-in store are kept by `Mantle.normalizeGame`.
-- MantleDB **rate limits** apply (free tier: roughly 10,000 requests per 24 h, 100 entries, 64 KB per entry, 1 MB per namespace). The site handles `429` with a friendly message. The Asset Store, Painter and search all run locally and work offline; only publishing, accounts and community loading need MantleDB.
-
-If you need real accounts, ownership enforcement and private projects, the natural upgrade is a small backend or serverless function that holds the storage credentials and checks sessions server-side; the editor's project format and API calls in `js/mantle.js` / `js/auth.js` are small and easy to point at one.
-
-## MantleDB API used
-
-All requests go to `https://mantledb.sh` (configurable via `mantleBase`):
-
-| Purpose | Request |
-| --- | --- |
-| List everything in the namespace | `GET /v2/list/:ns` (404 → empty) |
-| Read an entry | `GET /v2/:ns/*path` |
-| Create / overwrite an entry | `POST /v2/:ns/*path` (JSON body) |
-| Make an entry publicly readable | `PUT /v2/visibility/:ns/*path` with `{ "public_read": true }` |
-| Delete an entry | `DELETE /v2/:ns/*path` |
-
-Paths used: `games/<slug>`, `accounts/<username>`, `projects/<username>/<projectId>`. An optional key can be supplied with `localStorage['crash.mantleKey']` and is sent as `X-Mantle-Key`; the public site does not need one. MantleDB reads can lag a little behind writes, so a freshly published game or account update may take a few seconds to show up in list calls even though the write succeeded.
-
-## Project structure
-
-```
-crash-engine/
-├─ index.html          Home page: community gallery, starter games, how it works
-├─ editor.html         Editor: palette, workspace, stage, sprites, top bar, modals
-├─ play.html           Player page (also embeddable with &embed=1)
-├─ css/style.css       Whole site's styling
-├─ js/config.js        Site name, MantleDB base URL + namespace, publicUrl
-├─ js/assets.js        Asset Store catalog: 259 emoji, 24 pixel SVGs, 30 SVG backdrops (CrashAssets)
-├─ js/blocks.js        Block toolbox definitions (categories, types, defaults, Maker levels)
-├─ js/runtime.js       Block interpreter + physics/clones/assets + stage renderer (editor and player)
-├─ js/painter.js       Painter: pixel-art editor for sprites, backdrops and logos
-├─ js/demo-games.js    Built-in starter games (Star Catcher, Dance Party, Pen Painter, Sky Hopper)
-├─ js/mantle.js        MantleDB client: games, raw entries, publish/unique slugs, asset/logo sanitising
-├─ js/auth.js          Accounts (PBKDF2), account project storage, owner seeding + owner tools
-├─ js/editor.js        Editor: block drag/drop, undo/redo, sprites, Asset Store, Painter pickers, publish, modals, owner panel
-├─ js/gallery.js       Home page: community gallery with search, logos, image thumbs, starter cards
-├─ js/player.js        Play page wiring, logo, remix hand-off
-├─ assets/             Logo (logo.png, logo-256.png, logo-64.png)
-├─ .nojekyll           Tells GitHub Pages to serve files as-is
-└─ README.md
+```bash
+node server/test-ai-code.js
 ```
 
-## Keyboard shortcuts (editor)
+---
 
-| Shortcut | Action |
-| --- | --- |
-| `Ctrl/⌘ + Z` | Undo |
-| `Ctrl/⌘ + Y` or `Ctrl/⌘ + Shift + Z` | Redo |
-| `Ctrl/⌘ + S` | Save now (browser + account) |
-| `Esc` | Close dialog / exit fullscreen (closes the Painter first, then the Asset Store) |
-| `Ctrl/⌘ + Z` (in Painter) | Undo a paint stroke |
+## 👑 Owner panel (`/owner.html`)
 
-## Honest limitations
+Open `http://127.0.0.1:8787/owner.html` and paste the `ownerKey` from `server/keys.json`.
 
-- No cloud variables or multiplayer; games run entirely in each visitor's browser.
-- Sounds are synthesized with the Web Audio API (presets + a few effects); there is no sound upload.
-- Sprites can be emoji, Asset Store pixel art, or pictures drawn in the Painter — there is no photo/file upload (only embedded `data:image/` pictures are accepted in project files).
-- Projects are JSON with pictures embedded as data URIs; very large projects can approach MantleDB's 64 KB per-entry limit (the editor reports this when publishing/saving to the account). Painted 480×360 backdrops cost the most bytes; painted sprites/logos and Asset Store items are small.
-- Clones share their parent sprite's scripts and start from its current look/position; they are capped at 300 live sprites.
-- "When touching" hats fire on the frame contact starts (not every frame while touching).
-- Gravity is 1 (falling) for every sprite unless a script sets it to 0 — old Scratch-style projects need `set gravity to 0`.
-- The Asset Store catalog is built in (`js/assets.js`); it is not fetched from a server and cannot be extended from the UI beyond the Painter.
-- Maker slots persist per browser (`localStorage`), not per account.
-- The owner tools are client-side and forgeable (see Security notes); use them for tidy-up, not for protecting against attackers.
-- MantleDB is a third-party free service; if it is down, editing, local saving, the Painter, the Asset Store and starter games still work; account sync, publishing and the community list will report failures.
+* Lists **every account** (hosted and ledger-known): display name, join date, project count, daily allowance, bonus, used today, credits left, all-time AI games, owner badge.
+* Per account: `−5`, `−1`, `+1`, `+5`, custom **Give / Take**, **Set daily…** (0–10000), **Reset today**, **Delete account**.
+* **Give** adds bonus credits on top of the daily allowance. **Take** reduces available credits today (recorded as a negative or reduced bonus so it does not come back after a reset).
+* **Delete account** removes the account record, all its saved projects, every game it published (also matched through its project index), its legacy usage file and its ledger entry, then writes a tombstone so every token issued to it before deletion is rejected (the browser gets a 401 and is asked to sign in again). The owner account cannot be deleted or limited.
+* **Published games** list with Open / Delete (removes the public play link).
+* The panel header shows whether AI is configured, today's global AI games vs. the cap, all-time count, account count and the default daily allowance. All actions are authorised **on the server** by an owner token; nothing is trusted from the browser.
 
-## Credits
+The owner key is separate from the `yatik_anand` account password. Signing in to `yatik_anand` in the editor with the password only gives a normal 10/day user session (the password ships in a public file, so it cannot be a secret). To get `⚡ ∞` in the editor on the same browser, sign in to the owner panel as well while `yatik_anand` is the editor's signed-in account: the owner token is then used for the editor too. Signing out of the owner panel removes it.
 
-Built as a static site for GitHub Pages. Storage by [MantleDB](https://mantledb.sh). Scratch is a project of the Scratch Foundation; Crash Engine is an independent, Scratch-inspired tool and is not affiliated with or endorsed by Scratch.
+---
+
+## Credits & quota model (server ledger)
+
+`server/data/ledger.json` (created automatically, never shipped):
+
+```json
+{"accounts":{"name":{"daily":10,"bonus":0,"used":0,"day":"2026-12-27","usedTotal":0,"lastAt":0,"ownerUsed":0,"ownerTotal":0,"createdAt":0}},
+ "deleted":{"name":1798377818000},
+ "global":{"day":"2026-12-27","used":0,"total":0}}
+```
+
+* Remaining credits = `daily + bonus − used` (never below 0).
+* On the first request of a new day `used` (and `ownerUsed`) resets to 0; the allowance does **not** accumulate.
+* `bonus` stays until it is used or changed by the owner. `daily` can be changed per account by the owner.
+* Player generations increment `used` and `global.used`; owner generations only count in `ownerUsed` / `ownerTotal`.
+* `globalDailyCap` (300) is a server-wide safety limit for players; when it is reached the AI refuses new player generations until the next day and spends no credits. Raising or lowering it is one line in `server/keys.json`.
+* Ledger writes are atomic (temp file + rename) and the file is created with owner-only permissions where the OS supports it.
+
+---
+
+## How the AI call works (server only)
+
+1. `POST /api/ai/generate` with the session token, `{kind:"tweak", prompt, project}` — the widget always sends the open project. The server also treats a request as a change whenever a `project` is present; only a legacy `kind:"build"` request with no project at all builds from scratch.
+2. The server checks auth, prompt length, quota, the global cap and the cooldown **before** calling the AI.
+3. It builds the request: the block-language manual as the system instruction, and the current game as compact JSON plus the requested change as the message. The game JSON is never silently truncated: if it exceeds `projectInputMaxChars` the request is refused (413, `too-big`) before any credit is spent, telling the player to remove a few sprites or scripts first. The AI is told to return the complete updated game, keeping everything the player did not ask to change.
+4. It calls the provider endpoint from `aiBase` + `models` in order, with the auth header from `aiAuthHeader`, a per-try timeout and a total budget. It asks for JSON output with a token cap (`maxOutputTokens`, default 1600) and low randomness.
+5. The answer is parsed (with tolerant repair), compiled by `js/ai-code.js` and validated (at least one real script). Failures are retried (max 3) and never charged.
+6. Only then is one credit recorded and `{project, warnings, blocks, quota}` returned.
+
+The browser receives the compiled project, not the raw AI text. Errors are logged briefly server-side without ever printing keys.
+
+---
+
+## Project layout
+
+```
+index.html, editor.html, play.html, owner.html
+css/style.css            core site styles
+css/ai-widget.css        credits chip + floating AI widget
+css/owner.css            owner panel
+js/config.js             site name, store endpoint, namespace
+js/blocks.js             block definitions
+js/runtime.js            game runtime (canvas, physics, clones, pen, sounds, lists, notes, stage text, animations)
+js/js-code.js            JavaScript view: blocks <-> JavaScript compiler (window.CrashCode)
+js/assets.js             emoji / pixel art library
+js/painter.js            pixel-art editor
+js/store.js              shared-store client + project sanitising (window.CrashStore)
+js/auth.js               accounts, sessions, server tokens, CrashAuth.api()
+js/editor.js             block editor, save/sync, publish, help, AI widget hooks
+js/gallery.js            community games gallery
+js/player.js             play page
+js/ai-config.js          API base + prompt limit (no keys)
+js/ai-code.js            block-language reference + compiler / decompiler / pretty printer
+js/ai-client.js          calls /api/health, /api/ai/quota, /api/ai/generate
+js/ai-widget.js          floating AI builder widget (window.CrashAIWidget)
+js/owner.js              owner panel logic
+js/demo-games.js         starter games
+server/server.js         zero-dependency Node server (static + API + ledger + provider call)
+server/keys.example.json template for server/keys.json
+server/keys.json         YOUR secrets (git-ignored, never ship)
+server/data/             ledger + local data (git-ignored)
+server/test-ai-code.js   compiler unit tests
+server/test-js-code.js   JavaScript view unit tests (blocks <-> JavaScript round-trips)
+Dockerfile               Railway image (site + server), secrets come from env at runtime
+.dockerignore            keeps secrets/local data/README out of the image
+.railwayignore           keeps secrets/local data/static mirror out of railway up
+railway.toml             Railway build + deploy + health check config
+```
+
+---
+
+## Accounts, saving and publishing
+
+* Accounts: username (3–20 chars, lowercase letters / numbers / `_`), display name, password hashed with PBKDF2-SHA256 (150,000 iterations, random salt) in the browser before it is stored. The shared store keeps `accounts/<username>`, `projects/<username>/<projectId>` and `games/<slug>`.
+* Publishing a game writes `games/<slug>` with the project, author, owner and update time; the play link is `play.html?id=<slug>`.
+* When the server is running, signing in or signing up also fetches a signed server token (`POST /api/auth/login`) used for AI credits; in static mode that step silently fails and everything else keeps working.
+* Projects are saved locally (`localStorage`) on every change and copied to the account when signed in.
+
+### Static hosting (GitHub Pages)
+
+Copy everything except `server/` (and `.gitignore`) into your repository and enable Pages. Notes:
+
+* In static mode the browser reaches the shared JSON store directly (its address is decoded from an encoded string in `js/config.js`); the store namespace is public and unauthenticated, so accounts/publishing are convenience-level only.
+* AI generation and the owner panel are unavailable in static mode.
+* If you later host `node server/server.js` somewhere, the same files work unchanged because every page uses relative URLs and `/api`.
+
+---
+
+## Security notes (honest version)
+
+**With the server (`node server/server.js`):**
+
+* The AI key, endpoint and models never reach the browser. Credits, cooldowns, the daily cap, the global cap and owner powers are enforced server-side.
+* Session tokens are HMAC-SHA256 signed (`tokenSecret`), carry role and expiry (7 days for users, 30 days for owners); deleted accounts are rejected through tombstones.
+* Owner actions require an owner token obtained with the owner key; login attempts are rate-limited per IP; the owner key check is constant-time.
+* Static file serving blocks `server/`, dotfiles, encoded traversal and non-GET/HEAD methods; API bodies are size-limited; security headers are sent.
+* The shared JSON store itself is public/unauthenticated, so a determined person could still write to store entries directly (published games, account records). Do not store secrets in projects or account records.
+* `node server/server.js` binds to `127.0.0.1` by default. If you expose it to the internet (hosting), put it behind HTTPS (reverse proxy) and set a strong `ownerKey` and `tokenSecret`. Railway serves the deployed instance over HTTPS (see “Running on Railway” above); anywhere else, run it locally, on a machine you control, or on any host that runs Node 18+.
+* Ledger data is local to the server (`server/data/`): players on another machine who use your server share the same credits. Back it up if credits matter.
+
+**Static mode (no server):**
+
+* There is no secret in the shipped files, but there is also no server-side enforcement: no AI, no owner panel, and the store is writable by anyone who knows the namespace. Treat accounts as convenience features.
+
+**Always:** never commit `server/keys.json` or `server/data/`, and never upload `server/` to a static host.
+
+---
+
+## Limitations
+
+* The AI writes programs in the block language above, so a game is only as good as the model's answer. If a try fails, nothing is charged and the widget tells you to rephrase or try again.
+* Unusual prompts may produce simpler games; prompts are capped at 500 characters and games at 900 blocks.
+* Live preview runs one game at a time inside the widget; the full editor stage is the place for serious playtesting.
+* Sounds in the preview may be muted until you click inside the page (browser autoplay rules).
+* The JavaScript view is a block-friendly subset of JavaScript, not a general-purpose JS engine: there are no user-defined functions, `for` loops, classes, arrays or methods. Unsupported syntax is rejected with a line/column message rather than executed. Edits live in the JavaScript tab until you apply them (or run, save, switch sprite/tab, publish or ask the AI builder - those apply them for you).
+* Animation frames are emoji/text (up to 24 characters) or images painted in the project's Painter; font-drawn emoji frames can look slightly different across operating systems. Animations are edited for the whole project in the 🎬 Animation tab; the AI builder can create up to 20 animations with up to 48 frames each.
+* The shared store enforces its own request/entry limits (large projects with embedded art may hit them); the editor reports save/publish errors when that happens.
+* Scratch is a project of the Scratch Foundation; this project is not affiliated with or endorsed by it.

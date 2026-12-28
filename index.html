@@ -6,7 +6,7 @@
   <title>Crash Engine — build games with blocks & publish them in one click</title>
   <meta name="description" content="Crash Engine is a Scratch-style block coding studio in your browser. Snap blocks, make games, publish and remix instantly. Free — create an account to save games to your account and publish them.">
   <link rel="icon" type="image/png" href="assets/logo-64.png">
-  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/style.css?v=3">
 </head>
 <body class="page-home">
   <header class="site-nav">
@@ -64,7 +64,7 @@
       <div class="section-head">
         <div>
           <h2>Community games</h2>
-          <p class="muted">Published by makers like you and stored on MantleDB. Press play, or open any game in the editor to remix it.</p>
+          <p class="muted">Published by makers like you and saved in the shared community library. Press play, or open any game in the editor to remix it.</p>
         </div>
         <div class="games-tools">
           <input id="games-search" class="search-input" type="search" placeholder="🔍 Search community games…" autocomplete="off" spellcheck="false" aria-label="Search community games">
@@ -79,7 +79,7 @@
       <div class="section-head">
         <div>
           <h2>Starter games</h2>
-          <p class="muted">Built into Crash Engine. Play them, then open one in the editor to see exactly how it works.</p>
+          <p class="muted">10 built into Crash Engine. Play them, or press 🔁 Remix to copy one into the editor, save it to your account and publish it.</p>
         </div>
       </div>
       <div id="demos-grid" class="card-grid"></div>
@@ -106,22 +106,22 @@
         <div class="how-card">
           <div class="how-num">3</div>
           <h3>Publish &amp; share</h3>
-          <p>Pick a 🎮 game logo, then publish in one click to MantleDB and get a link plus embed code. Your game appears in the Community games list, where anyone can search for it, play it or remix it. Publishing needs only a free Crash Engine account.</p>
+          <p>Pick a 🎮 game logo, then publish in one click and get a link plus embed code. Your game appears in the Community games list, where anyone can search for it, play it or remix it. Publishing needs only a free Crash Engine account.</p>
         </div>
       </div>
     </section>
   </main>
 
   <footer class="site-footer">
-    <p><strong>Crash Engine</strong> — build games with blocks. Games are stored on <a href="https://mantledb.sh" target="_blank" rel="noopener">MantleDB</a> and the site is hosted for free on GitHub Pages.</p>
+    <p><strong>Crash Engine</strong> — build games with blocks. Published games live in the shared community library, and the static site can be hosted on GitHub Pages. AI credits and the owner panel need the included Node server (see README).</p>
     <p class="muted small">Your projects are auto-saved in this browser, and also saved in your account when you're signed in. Published games are public — don't share personal info in them.</p>
   </footer>
 
   <script src="js/config.js"></script>
   <script src="js/assets.js"></script>
-  <script src="js/blocks.js"></script>
-  <script src="js/mantle.js"></script>
-  <script src="js/demo-games.js"></script>
+  <script src="js/blocks.js?v=2"></script>
+  <script src="js/store.js?v=4"></script>
+  <script src="js/demo-games.js?v=3"></script>
   <script src="js/gallery.js"></script>
 </body>
 </html>

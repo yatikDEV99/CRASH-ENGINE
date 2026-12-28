@@ -134,6 +134,8 @@
       this.images = {};
       this.backdrop = null;
       this.settings = {};
+      this.lists = {};
+      this.volume = 1;
       this.shakeUntil = 0;
       this.flash = null;
       this.lastStep = 0;
@@ -161,6 +163,17 @@
       this.project = project || {};
       this.vars = {};
       (this.project.variables || []).forEach(v => { this.vars[v.id] = v.value; });
+      this.lists = {};
+      (this.project.lists || []).forEach(l => { this.lists[l.id] = Array.isArray(l.items) ? l.items.slice() : []; });
+      this.animations = (Array.isArray(this.project.animations) ? this.project.animations : [])
+        .filter(a => a && typeof a === 'object' && Array.isArray(a.frames) && a.frames.length);
+      this.animById = {};
+      this.animByName = {};
+      this.animations.forEach(a => {
+        if (a.id) this.animById[a.id] = a;
+        if (a.name) this.animByName[String(a.name).toLowerCase()] = a;
+      });
+      this.volume = 1;
       this.backdrop = null;
       this.shakeUntil = 0;
       this.flash = null;
@@ -230,6 +243,8 @@
         costume: def.costume || '🐱',
         ghost: 0, brightness: 0,
         bubble: null,
+        anim: null,
+        stageText: null,
         penDown: false, penColor: '#3b82f6', penSize: 3,
         // Arcade physics state
         vx: 0, vy: 0,
@@ -285,13 +300,11 @@
       this.threads.forEach(t => { t.dead = true; });
       this.threads = [];
       this.flagClicked = false; // stopped: key / click / touch / broadcast hats wait for the next 🏁
-      this.shakeUntil = 0;
-      this.flash = null;
       if (this.sprites) {
         // Speech bubbles stay on screen (so a final "Game over!" can be read); resetSprites clears them on 🏁.
         Object.keys(this.sprites).forEach(id => {
           const sp = this.sprites[id];
-          if (sp) sp.penDown = false;
+          if (sp) { sp.penDown = false; sp.anim = null; sp.stageText = null; }
         });
       }
       this.clearPen();
@@ -386,6 +399,8 @@
           else if (kind === 'click') match = hat.type === 'events_whenclicked' && sp.id === arg;
           else if (kind === 'clone') match = hat.type === 'control_when_clone' && sp.id === arg;
           else if (kind === 'touch') match = hat.type === 'events_when_touching' && sp.id === arg.spriteId && hat.fields.TARGET === arg.target;
+          else if (kind === 'backdrop') match = hat.type === 'events_whenbackdropswitch' && hat.fields.BACKDROP === arg;
+          else if (kind === 'animend') match = hat.type === 'anim_whenend' && sp.id === arg;
           if (match) started.push(this.startThread(script.slice(1), sp.id));
         });
       });
@@ -444,7 +459,8 @@
       this.lastStep = now;
 
       // 1) Physics: velocity + gravity + landing on the ground line.
-      if (this.sprites) {
+      // Only while the project is running — sprites stay put before 🏁 and after stop all.
+      if (this.flagClicked && this.sprites) {
         this.liveSprites().forEach(sp => {
           sp.x += sp.vx * dt;
           sp.y += sp.vy * dt;
@@ -494,6 +510,9 @@
         this.threads = this.threads.filter(t => !t.dead);
       }
 
+      // 2b) Frame-by-frame animations (set costume each frame; fire "when animation finishes").
+      if (this.flagClicked && this.sprites) this.stepAnimations(now);
+
       // 3) "when touching" hats (fired on the frame contact starts).
       if (this.flagClicked && this.sprites) {
         this.liveSprites().forEach(sp => {
@@ -516,6 +535,7 @@
         Object.keys(this.sprites).forEach(id => {
           const sp = this.sprites[id];
           if (sp && sp.bubble && sp.bubble.until && now > sp.bubble.until) sp.bubble = null;
+          if (sp && sp.stageText && sp.stageText.until && now > sp.stageText.until) sp.stageText = null;
         });
       }
     }
@@ -558,6 +578,24 @@
         }
         case 'operator_length': return toStr(E('STRING')).length;
         case 'operator_contains': return toStr(E('STRING')).toLowerCase().indexOf(toStr(E('SUBSTRING')).toLowerCase()) !== -1;
+        case 'operator_pow': { const r = Math.pow(toNum(E('A')), toNum(E('B'))); return isFinite(r) ? r : 0; }
+
+        // ---- Lists
+        case 'lists_item': {
+          const arr = this.listArr(f.LIST);
+          const i = Math.floor(toNum(E('INDEX'))) - 1;
+          return (i >= 0 && i < arr.length) ? arr[i] : '';
+        }
+        case 'lists_len': return this.listArr(f.LIST).length;
+        case 'lists_has': {
+          const needle = toStr(E('VALUE')).toLowerCase();
+          return this.listArr(f.LIST).some(v => toStr(v).toLowerCase() === needle);
+        }
+        case 'lists_index': {
+          const needle = toStr(E('VALUE')).toLowerCase();
+          const i = this.listArr(f.LIST).findIndex(v => toStr(v).toLowerCase() === needle);
+          return i + 1;
+        }
 
         case 'motion_xposition': return sp ? roundNum(sp.x) : 0;
         case 'motion_yposition': return sp ? roundNum(sp.y) : 0;
@@ -579,6 +617,29 @@
         case 'arcade_onground': return sp ? !!sp.onGround : false;
         case 'arcade_lives': return sp ? roundNum(sp.lives) : 0;
         case 'arcade_gameover': return sp ? sp.lives <= 0 : false;
+
+        // ---- Text helpers
+        case 'text_repeat': {
+          const s = toStr(E('TEXT')), n = clamp(Math.round(toNum(E('TIMES'))), 0, 100000);
+          let out = '';
+          for (let i = 0; i < n && out.length < 100000; i++) out += s;
+          return out.slice(0, 100000);
+        }
+        case 'text_reverse': return Array.from(toStr(E('TEXT'))).reverse().join('');
+        case 'text_capitalize': return toStr(E('TEXT')).replace(/(^|[^A-Za-z'])([a-z])/g, (m, pre, ch) => pre + ch.toUpperCase());
+        case 'text_count': {
+          const part = toStr(E('PART')).toLowerCase(), hay = toStr(E('TEXT')).toLowerCase();
+          if (!part) return 0;
+          let n = 0, i = 0;
+          while ((i = hay.indexOf(part, i)) !== -1) { n++; i += part.length; }
+          return n;
+        }
+        case 'text_number': { const n = parseFloat(toStr(E('TEXT')).trim()); return isFinite(n) ? n : 0; }
+        case 'text_word': {
+          const words = toStr(E('TEXT')).trim().split(/\s+/).filter(Boolean);
+          const i = Math.floor(toNum(E('N'))) - 1;
+          return (i >= 0 && i < words.length) ? words[i] : '';
+        }
 
         // ---- Maker
         case 'maker_randomchance': return Math.random() < toNum(E('PERCENT')) / 100;
@@ -611,8 +672,34 @@
             case 'sin': return roundNum(Math.sin(n * Math.PI / 180));
             case 'cos': return roundNum(Math.cos(n * Math.PI / 180));
             case 'tan': return roundNum(Math.tan(n * Math.PI / 180));
+            case 'asin': return n < -1 || n > 1 ? 0 : roundNum(Math.asin(n) * 180 / Math.PI);
+            case 'acos': return n < -1 || n > 1 ? 0 : roundNum(Math.acos(n) * 180 / Math.PI);
+            case 'atan': return roundNum(Math.atan(n) * 180 / Math.PI);
+            case 'exp': { const r = Math.exp(n); return isFinite(r) ? r : 0; }
+            case 'pow10': { const r = Math.pow(10, n); return isFinite(r) ? r : 0; }
             default: return n;
           }
+        }
+        case 'maker_min': return Math.min(toNum(E('A')), toNum(E('B')));
+        case 'maker_max': return Math.max(toNum(E('A')), toNum(E('B')));
+        case 'maker_randomfloat': {
+          const a = toNum(E('FROM')), b = toNum(E('TO'));
+          return Math.random() * (b - a) + a;
+        }
+        case 'maker_trim': return toStr(E('TEXT')).trim();
+        case 'maker_substring': {
+          const s = toStr(E('TEXT'));
+          const a = Math.max(1, Math.round(toNum(E('FROM')))), b = Math.round(toNum(E('TO')));
+          return (b < a) ? '' : s.slice(a - 1, b);
+        }
+        case 'maker_startswith': return toStr(E('TEXT')).toLowerCase().indexOf(toStr(E('PREFIX')).toLowerCase()) === 0;
+        case 'maker_endswith': {
+          const s = toStr(E('TEXT')).toLowerCase(), suf = toStr(E('SUFFIX')).toLowerCase();
+          return s.length >= suf.length && s.slice(s.length - suf.length) === suf;
+        }
+        case 'maker_indexof': {
+          const i = toStr(E('TEXT')).toLowerCase().indexOf(toStr(E('NEEDLE')).toLowerCase());
+          return i + 1;
         }
         case 'maker_regexmatch': {
           try { return new RegExp(toStr(E('PATTERN'))).test(toStr(E('TEXT'))); } catch (e) { return false; }
@@ -778,19 +865,25 @@
         case 'looks_think': sp.bubble = { text: toStr(E('MESSAGE')), think: true, until: 0 }; return;
         case 'looks_thinkfor': sp.bubble = { text: toStr(E('MESSAGE')), think: true, until: this.now + Math.max(0, toNum(E('SECS'))) * 1000 }; return;
         case 'looks_switchcostume': {
+          sp.anim = null;
           const v = f.COSTUME;
           if (v === '__next__') sp.costume = this.nextCostume(sp.costume);
           else if (typeof v === 'string' && v !== '') sp.costume = v;
           return;
         }
-        case 'looks_nextcostume': sp.costume = this.nextCostume(sp.costume); return;
-        case 'looks_switchbackdrop': {
-          const v = f.BACKDROP;
-          if (v === '__next__') this.nextBackdrop();
-          else if (typeof v === 'string' && v !== '') this.backdrop = v;
+        case 'looks_nextcostume': sp.anim = null; sp.costume = this.nextCostume(sp.costume); return;
+        case 'looks_switchbackdrop': this.switchBackdrop(f.BACKDROP); return;
+        case 'looks_nextbackdrop': this.switchBackdrop('__next__'); return;
+        case 'looks_front': {
+          const i = this.spriteOrder.indexOf(sp.id);
+          if (i >= 0 && i < this.spriteOrder.length - 1) { this.spriteOrder.splice(i, 1); this.spriteOrder.push(sp.id); }
           return;
         }
-        case 'looks_nextbackdrop': this.nextBackdrop(); return;
+        case 'looks_back': {
+          const i = this.spriteOrder.indexOf(sp.id);
+          if (i > 0) { this.spriteOrder.splice(i, 1); this.spriteOrder.unshift(sp.id); }
+          return;
+        }
         case 'looks_setsize': sp.size = clamp(toNum(E('SIZE')), 1, 2000); return;
         case 'looks_changesize': sp.size = clamp(sp.size + toNum(E('CHANGE')), 1, 2000); return;
         case 'looks_show': sp.visible = true; return;
@@ -808,6 +901,8 @@
         // ---- Sound
         case 'sound_play': this.playSound(f.SOUND); return;
         case 'sound_stopallsounds': this.stopSounds(); return;
+        case 'sound_playnote': this.playNote(toNum(E('NOTE')), toNum(E('BEATS'))); return;
+        case 'sound_setvolume': this.volume = clamp(toNum(E('VOLUME')), 0, 100) / 100; return;
 
         // ---- Events
         case 'events_broadcast': this.startHats('broadcast', f.MSG); return;
@@ -897,6 +992,30 @@
         case 'pen_up': sp.penDown = false; return;
         case 'pen_setcolor': sp.penColor = f.COLOR || '#3b82f6'; return;
         case 'pen_setsize': sp.penSize = clamp(toNum(E('SIZE')), 1, 100); return;
+        case 'pen_stamp': if (sp.visible) this.drawSprite(this.penCtx, sp); return;
+
+        // ---- Lists
+        case 'lists_append': this.listArr(f.LIST).push(E('VALUE')); return;
+        case 'lists_delete': {
+          const arr = this.listArr(f.LIST);
+          const i = Math.floor(toNum(E('INDEX'))) - 1;
+          if (i >= 0 && i < arr.length) arr.splice(i, 1);
+          return;
+        }
+        case 'lists_insert': {
+          const arr = this.listArr(f.LIST);
+          const raw = Math.floor(toNum(E('INDEX')));
+          const i = clamp(isFinite(raw) ? raw - 1 : 0, 0, arr.length);
+          arr.splice(i, 0, E('VALUE'));
+          return;
+        }
+        case 'lists_setitem': {
+          const arr = this.listArr(f.LIST);
+          const i = Math.floor(toNum(E('INDEX'))) - 1;
+          if (i >= 0 && i < arr.length) arr[i] = E('VALUE');
+          return;
+        }
+        case 'lists_clearall': this.lists[f.LIST] = []; return;
 
         // ---- Arcade physics
         case 'arcade_setgravity': {
@@ -926,6 +1045,35 @@
           this.flash = { color: col, until: this.now + 220 };
           return;
         }
+        case 'arcade_bounceedges': {
+          const r = this.radius(sp);
+          if (sp.x < -W / 2 + r) { sp.x = -W / 2 + r; sp.vx = Math.abs(sp.vx); }
+          else if (sp.x > W / 2 - r) { sp.x = W / 2 - r; sp.vx = -Math.abs(sp.vx); }
+          if (sp.y < -H / 2 + r) { sp.y = -H / 2 + r; sp.vy = Math.abs(sp.vy); }
+          else if (sp.y > H / 2 - r) { sp.y = H / 2 - r; sp.vy = -Math.abs(sp.vy); }
+          return;
+        }
+
+        // ---- Text
+        case 'text_show':
+          sp.stageText = { text: toStr(E('TEXT')), x: toNum(E('X')), y: toNum(E('Y')), until: 0 };
+          return;
+        case 'text_showfor': {
+          const until = this.now + Math.max(0, toNum(E('SECS'))) * 1000;
+          sp.stageText = { text: toStr(E('TEXT')), x: toNum(E('X')), y: toNum(E('Y')), until: until || 1 };
+          return;
+        }
+        case 'text_clear':
+          this.liveSprites().forEach(o => { o.stageText = null; });
+          return;
+
+        // ---- Animation
+        case 'anim_play': {
+          const def = this.findAnimation(f.ANIM);
+          if (def) this.startAnimation(sp, def, f.MODE);
+          return;
+        }
+        case 'anim_stop': this.stopAnimation(sp); return;
 
         // ---- Maker
         case 'maker_glide': {
@@ -971,6 +1119,57 @@
       }
     }
 
+    // ---- animations -----------------------------------------------------------
+    findAnimation(ref) {
+      if (ref === undefined || ref === null) return null;
+      const key = String(ref);
+      if (this.animById && this.animById[key]) return this.animById[key];
+      return (this.animByName && this.animByName[key.toLowerCase()]) || null;
+    }
+
+    /** Start a frame-by-frame animation on one sprite. mode: 'auto' | 'loop' | 'once'. */
+    startAnimation(sp, def, mode) {
+      if (!sp || !def || !Array.isArray(def.frames) || !def.frames.length) return;
+      const loop = mode === 'loop' ? true : (mode === 'once' ? false : def.loop !== false);
+      const cur = sp.anim;
+      if (cur && cur.def === def && cur.loop === loop) return; // already playing this exact animation
+      sp.anim = {
+        def: def, loop: loop, start: this.now, frame: -1,
+        restore: cur && cur.restore ? cur.restore : sp.costume
+      };
+    }
+
+    stopAnimation(sp) {
+      if (!sp || !sp.anim) return;
+      const a = sp.anim;
+      sp.anim = null;
+      if (a.restore) sp.costume = a.restore;
+    }
+
+    stepAnimations(now) {
+      this.liveSprites().forEach(sp => {
+        const a = sp.anim;
+        if (!a || !a.def) return;
+        const frames = a.def.frames;
+        const n = frames.length;
+        const fps = clamp(toNum(a.def.fps) || 8, 1, 60);
+        const elapsed = Math.max(0, (now - a.start) * fps / 1000);
+        if (!a.loop && elapsed >= n) {
+          // Played through once: restore the costume and fire "when animation finishes".
+          const restore = a.restore;
+          sp.anim = null;
+          if (restore) sp.costume = restore;
+          this.startHats('animend', sp.id);
+          return;
+        }
+        const idx = a.loop ? (Math.floor(elapsed) % n) : Math.min(n - 1, Math.floor(elapsed));
+        if (idx !== a.frame) {
+          a.frame = idx;
+          sp.costume = frames[idx];
+        }
+      });
+    }
+
     // ---- costumes / backdrops -------------------------------------------------
     costumeCycle() {
       const list = (global.EMOJI_LIST && global.EMOJI_LIST.length) ? global.EMOJI_LIST.slice() : ['🐱'];
@@ -1002,7 +1201,22 @@
       const list = this.backdropCycle();
       const cur = this.currentBackdrop();
       const i = list.indexOf(cur);
-      this.backdrop = list[(i + 1) % list.length];
+      return list[(i + 1) % list.length];
+    }
+
+    switchBackdrop(value) {
+      const target = value === '__next__' ? this.nextBackdrop() : (typeof value === 'string' && value !== '' ? value : null);
+      if (target === null) return;
+      const prev = this.currentBackdrop();
+      this.backdrop = target;
+      if (target !== prev) this.startHats('backdrop', target);
+    }
+
+    /** Live array of a list id; recreated empty if the project has no such list. */
+    listArr(id) {
+      if (!this.lists) this.lists = {};
+      if (!Array.isArray(this.lists[id])) this.lists[id] = [];
+      return this.lists[id];
     }
 
     // ---- audio ----------------------------------------------------------------
@@ -1030,13 +1244,38 @@
           osc.type = type;
           osc.frequency.setValueAtTime(freq, t0 + delay);
           gain.gain.setValueAtTime(0.0001, t0 + delay);
-          gain.gain.exponentialRampToValueAtTime(0.14, t0 + delay + 0.012);
+          gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.14 * this.volume), t0 + delay + 0.012);
           gain.gain.exponentialRampToValueAtTime(0.0001, t0 + delay + dur);
           osc.connect(gain); gain.connect(ctx.destination);
           osc.start(t0 + delay); osc.stop(t0 + delay + dur + 0.03);
           this.activeAudio.add(osc);
           osc.onended = () => { this.activeAudio.delete(osc); try { gain.disconnect(); } catch (e) { /* */ } };
         });
+      } catch (e) { /* audio is optional */ }
+    }
+
+    /** Play a MIDI note (60 = middle C) for a number of beats (1 beat = 0.5 s, 120 BPM). */
+    playNote(note, beats) {
+      try {
+        const ctx = this._audio();
+        if (!ctx) return;
+        const n = clamp(toNum(note), 0, 127);
+        const dur = Math.max(0.05, toNum(beats) * 0.5);
+        const freq = 440 * Math.pow(2, (n - 69) / 12);
+        const t0 = ctx.currentTime + 0.01;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, t0);
+        const peak = Math.max(0.0001, 0.16 * this.volume);
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.exponentialRampToValueAtTime(peak, t0 + 0.02);
+        gain.gain.setValueAtTime(peak, t0 + Math.max(0.03, dur - 0.06));
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(t0); osc.stop(t0 + dur + 0.03);
+        this.activeAudio.add(osc);
+        osc.onended = () => { this.activeAudio.delete(osc); try { gain.disconnect(); } catch (e) { /* */ } };
       } catch (e) { /* audio is optional */ }
     }
 
@@ -1070,6 +1309,10 @@
       this.spriteOrder.forEach(id => {
         const sp = this.sprites[id];
         if (sp && sp.visible) this.drawSprite(ctx, sp);
+      });
+      this.spriteOrder.forEach(id => {
+        const sp = this.sprites[id];
+        if (sp && sp.stageText && sp.stageText.text) this.drawStageText(ctx, sp.stageText);
       });
       this.spriteOrder.forEach(id => {
         const sp = this.sprites[id];
@@ -1126,6 +1369,28 @@
         ctx.fillStyle = '#111';
         ctx.fillText(sp.costume || '🐱', 0, 0);
       }
+      ctx.restore();
+    }
+
+    /** Big readable stage text placed at stage coordinates (x right, y up). */
+    drawStageText(ctx, t) {
+      const text = String(t.text || '');
+      if (!text) return;
+      const fontSize = 22, lineH = 27;
+      ctx.save();
+      ctx.font = '800 ' + fontSize + 'px ' + UI_FONT;
+      const lines = wrapText(ctx, text, W - 40);
+      if (!lines.length) { ctx.restore(); return; }
+      const px = W / 2 + toNum(t.x);
+      const py = H / 2 - toNum(t.y) - ((lines.length - 1) * lineH) / 2;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = 'rgba(15, 23, 42, .92)';
+      lines.forEach((line, i) => ctx.strokeText(line, px, py + i * lineH));
+      ctx.fillStyle = '#ffffff';
+      lines.forEach((line, i) => ctx.fillText(line, px, py + i * lineH));
       ctx.restore();
     }
 

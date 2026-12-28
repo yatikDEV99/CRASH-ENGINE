@@ -46,7 +46,7 @@
         project = JSON.parse(JSON.stringify(demo));
         isDemo = true;
       } else if (slug) {
-        project = await window.Mantle.getGame(slug);
+        project = await window.CrashStore.getGame(slug);
         if (!project) throw new Error('We could not find that game. It may have been removed, or the link is wrong.');
       } else {
         throw new Error('No game was specified. Pick one from the home page.');
@@ -56,7 +56,7 @@
       return;
     }
 
-    project = window.Mantle.normalizeGame(project, project.id || slug || demoId);
+    project = window.CrashStore.normalizeGame(project, project.id || slug || demoId);
     document.title = project.title + ' — Crash Engine';
 
     // Fill in the info panel (textContent only: published games are untrusted input).

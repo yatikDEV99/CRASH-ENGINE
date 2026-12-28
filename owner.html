@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Owner panel — Crash Engine</title>
+  <link rel="icon" type="image/png" href="assets/logo-64.png">
+  <link rel="stylesheet" href="css/style.css?v=3">
+  <link rel="stylesheet" href="css/owner.css">
+</head>
+<body class="page-owner">
+  <header class="owner-top">
+    <a class="brand" href="index.html" title="Back to Crash Engine">
+      <img class="brand-logo" src="assets/logo-256.png" alt="">
+      <span class="brand-name">Crash Engine <span class="owner-top-tag">Owner panel</span></span>
+    </a>
+    <div class="owner-top-actions">
+      <a class="btn ghost-dark small" href="editor.html">Open editor</a>
+      <a class="btn ghost-dark small" href="index.html">Community games</a>
+    </div>
+  </header>
+
+  <main class="owner-main">
+    <!-- sign in with the owner key -->
+    <section id="owner-login" class="owner-login">
+      <div class="owner-login-card">
+        <div class="owner-lock" aria-hidden="true">🔐</div>
+        <h1>Owner access</h1>
+        <p class="muted">This panel is run by the Crash Engine server and protected by the <strong>owner key</strong> — a separate secret that only lives in <code>server/keys.json</code> on the machine running the server. Signing in to a normal account in the editor does not open it.</p>
+        <form id="owner-login-form" class="owner-login-form" novalidate>
+          <label class="owner-field" for="owner-key">
+            <span>Owner key</span>
+            <input id="owner-key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the ownerKey from server/keys.json">
+          </label>
+          <div id="owner-login-error" class="owner-error" role="alert"></div>
+          <button id="owner-login-btn" class="btn primary big" type="submit">Unlock owner panel</button>
+        </form>
+        <p class="muted small owner-hint">Not connected? Start the server from the project folder with <code>node server/server.js</code>, then open <code>http://127.0.0.1:8787/owner.html</code>. The owner key never reaches the browser until you type it here.</p>
+      </div>
+    </section>
+
+    <!-- dashboard -->
+    <section id="owner-dash" hidden>
+      <div class="owner-head">
+        <div>
+          <h1>👑 Owner panel</h1>
+          <p class="muted">Every account, everyone's AI credits, and published games — enforced on the server.</p>
+        </div>
+        <div class="owner-head-actions">
+          <button id="owner-refresh" class="btn ghost-dark" type="button">🔄 Refresh</button>
+          <button id="owner-signout" class="btn ghost-dark" type="button">Sign out</button>
+        </div>
+      </div>
+
+      <div id="owner-banner" class="owner-banner" hidden></div>
+      <div id="owner-meta" class="owner-meta"></div>
+
+      <section class="owner-section">
+        <div class="owner-section-head">
+          <h2>Accounts</h2>
+          <span class="muted small">Credits refill to each account's daily allowance at midnight (server time). Bonus credits are extras you give and stay until used.</span>
+        </div>
+        <div id="owner-accounts" class="owner-accounts"></div>
+      </section>
+
+      <section class="owner-section">
+        <div class="owner-section-head">
+          <h2>Published games</h2>
+          <span class="muted small">Deleting a game removes its public play link.</span>
+        </div>
+        <div id="owner-games" class="owner-games"></div>
+      </section>
+
+      <div id="owner-status" class="owner-status" role="status" aria-live="polite"></div>
+      <p class="muted small owner-foot">Actions here are checked by the server on every request (signed owner token). Credit changes apply immediately; deleting an account also removes its saved projects and published games, and signs that account out everywhere.</p>
+    </section>
+  </main>
+
+  <div id="owner-toast" class="owner-toast" role="status" aria-live="polite"></div>
+
+  <script src="js/config.js"></script>
+  <script src="js/store.js?v=4"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/owner.js?v=1"></script>
+</body>
+</html>

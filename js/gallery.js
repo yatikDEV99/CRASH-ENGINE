@@ -1,4 +1,4 @@
-/* Crash Engine — home page: community games (MantleDB) with search + built-in starter games. */
+/* Crash Engine — home page: community games (shared library) with search + built-in starter games. */
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
@@ -182,7 +182,7 @@
       ));
       if (status) {
         status.className = 'status-line';
-        status.textContent = 'Library: namespace “' + window.Mantle.namespace() + '” on MantleDB.';
+        status.textContent = 'Library: namespace "' + window.CrashStore.namespace() + '" — shared community library.';
       }
       return;
     }
@@ -200,9 +200,9 @@
     if (status) {
       status.className = 'status-line';
       if (words.length) {
-        status.textContent = shown.length + ' of ' + communityGames.length + ' games match “' + raw + '” · stored on MantleDB';
+        status.textContent = shown.length + ' of ' + communityGames.length + ' games match "' + raw + '" — in the shared community library';
       } else {
-        status.textContent = communityGames.length + (communityGames.length === 1 ? ' game' : ' games') + ' in the community library · stored on MantleDB';
+        status.textContent = communityGames.length + (communityGames.length === 1 ? ' game' : ' games') + ' in the shared community library';
       }
     }
   }
@@ -212,12 +212,12 @@
     const status = $('games-status');
     grid.innerHTML = '';
     status.className = 'status-line';
-    status.textContent = 'Loading community games from MantleDB…';
+    status.textContent = 'Loading community games…';
     for (let i = 0; i < 4; i++) grid.appendChild(el('div', { class: 'skeleton' }));
 
     let games;
     try {
-      games = await window.Mantle.listGames();
+      games = await window.CrashStore.listGames();
     } catch (e) {
       communityLoaded = false;
       grid.innerHTML = '';

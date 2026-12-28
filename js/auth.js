@@ -1,12 +1,13 @@
-/* Crash Engine — simple accounts stored on MantleDB.
+﻿/* Crash Engine — accounts and projects.
  *
- * Each account lives at  accounts/<username>  inside the configured namespace:
- *   { username, displayName, salt, hash, iterations, createdAt }
- * Passwords are never stored: we keep a PBKDF2-SHA256 hash + random salt.
+ * Each account is a small JSON record  accounts/<username>  in the site's data
+ * store: { username, displayName, salt, hash, iterations, createdAt, projects }
+ * Passwords are never stored — only a PBKDF2-SHA256 hash and a random salt.
  *
- * NOTE: this is a front-end-only account system for a static site. It keeps
- * casual users honest and gives every game an owner, but it is NOT a
- * replacement for a real backend (see README → "Security notes").
+ * When the Crash Engine server is running (node server/server.js) the page also
+ * asks it for a signed session token. AI credits and owner tools are enforced
+ * by that server, never by this file. Without the server the token step is
+ * skipped and accounts, saving and publishing still work on static hosting.
  */
 (function (global) {
   'use strict';
@@ -17,9 +18,9 @@
   const MIN_PASSWORD = 6;
   const MAX_DISPLAY = 24;
 
-  // Built-in site owner. The account is created automatically on MantleDB the first
-  // time the editor loads (or when someone tries to sign in as the owner).
-  // NOTE: everything here is public in the page source — see README → "Security notes".
+  // The built-in site account. Created automatically in the data store the first
+  // time the editor loads. Being signed in as this account only changes the
+  // badge in the editor: owner tools and unlimited AI need the server owner key.
   const OWNER = {
     username: 'yatik_anand',
     displayName: 'Yatik Anand',
@@ -77,6 +78,104 @@
     } catch (e) { /* ignore */ }
   }
 
+  // ---- server session (AI credits + owner panel) ------------------------------
+  const TOKEN_KEY = 'crash.serverToken';
+  const OWNER_TOKEN_KEY = 'crash.ownerToken';
+
+  function apiBase() {
+    const cfg = global.CRASH_AI_CONFIG || {};
+    return String(cfg.apiBase || '/api').replace(/\/+$/, '');
+  }
+  function readToken(key) {
+    try {
+      const raw = localStorage.getItem(key);
+      const t = raw ? JSON.parse(raw) : null;
+      return (t && t.token) ? t : null;
+    } catch (e) { return null; }
+  }
+  function writeToken(key, t) {
+    try {
+      if (t && t.token) localStorage.setItem(key, JSON.stringify(t));
+      else localStorage.removeItem(key);
+    } catch (e) { /* ignore */ }
+  }
+  function getServerToken() { return readToken(TOKEN_KEY); }
+  function setServerToken(t) { writeToken(TOKEN_KEY, t); }
+  function clearServerToken() { writeToken(TOKEN_KEY, null); }
+  function getOwnerToken() { return readToken(OWNER_TOKEN_KEY); }
+  function setOwnerToken(t) { writeToken(OWNER_TOKEN_KEY, t); }
+
+  function tokenInfo(data, fallbackUser) {
+    if (!data || !data.token) return null;
+    return {
+      token: data.token,
+      username: String(data.username || fallbackUser || '').toLowerCase(),
+      role: data.role === 'owner' ? 'owner' : 'user',
+      unlimited: !!data.unlimited,
+      expiresAt: Number(data.expiresAt) || 0
+    };
+  }
+
+  /**
+   * Trade a username + password for a server token. Best effort: returns false
+   * when the server is not running, so static hosting keeps working.
+   */
+  async function serverLogin(username, password) {
+    let info = null;
+    try {
+      const res = await fetch(apiBase() + '/auth/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: username, password: password }), cache: 'no-store'
+      });
+      if (res.ok) info = tokenInfo(await res.json(), username);
+    } catch (e) { info = null; }
+    if (!info) { clearServerToken(); return false; }
+    // The owner key session (owner panel) outranks a password sign-in for the
+    // same account, so the owner keeps unlimited AI credits on this browser.
+    const own = getOwnerToken();
+    if (own && own.unlimited && own.username === info.username && (!own.expiresAt || own.expiresAt > Date.now())) {
+      setServerToken(own);
+      return true;
+    }
+    setServerToken(info);
+    return true;
+  }
+
+  /** JSON request to the Crash Engine server with the current Bearer token. */
+  async function api(path, opts) {
+    opts = opts || {};
+    const headers = Object.assign({}, opts.headers || {});
+    const tok = opts.token !== undefined ? opts.token : getServerToken();
+    if (tok && tok.token) headers['Authorization'] = 'Bearer ' + tok.token;
+    const hasBody = opts.body !== undefined;
+    if (hasBody) headers['Content-Type'] = 'application/json';
+    let res;
+    try {
+      res = await fetch(apiBase() + path, {
+        method: opts.method || (hasBody ? 'POST' : 'GET'),
+        headers: headers,
+        body: hasBody ? JSON.stringify(opts.body) : undefined,
+        cache: 'no-store'
+      });
+    } catch (e) {
+      const err = new Error('Cannot reach the Crash Engine server. Is it running?');
+      err.code = 'offline'; err.network = true;
+      throw err;
+    }
+    let data = null;
+    const text = await res.text();
+    if (text) { try { data = JSON.parse(text); } catch (e) { data = null; } }
+    if (!res.ok) {
+      const err = new Error((data && data.error) || ('Request failed (' + res.status + ')'));
+      err.status = res.status;
+      err.code = (data && data.code) || 'server';
+      if (data && data.retryAfterMs !== undefined) err.retryAfterMs = data.retryAfterMs;
+      if (res.status === 401 && opts.token === undefined) clearServerToken();
+      throw err;
+    }
+    return data;
+  }
+
   function accountPath(username) { return 'accounts/' + username; }
 
   async function signUp(input) {
@@ -94,7 +193,7 @@
 
     let existing = null;
     try {
-      existing = await global.Mantle.getRaw(accountPath(username));
+      existing = await global.CrashStore.getRaw(accountPath(username));
     } catch (e) {
       throw new Error('Could not check that username: ' + (e.message || 'network error'));
     }
@@ -112,36 +211,37 @@
       projects: []
     };
     try {
-      await global.Mantle.putRaw(accountPath(username), account);
+      await global.CrashStore.putRaw(accountPath(username), account);
     } catch (e) {
       throw new Error('Could not create the account: ' + (e.message || 'network error'));
     }
     const session = { username: username, displayName: displayName, createdAt: account.createdAt, role: 'user' };
     setSession(session);
+    await serverLogin(username, password);
     return session;
   }
 
   let ownerSeedPromise = null;
   /**
-   * Make sure the built-in owner account exists on MantleDB (idempotent, safe to call often).
-   * Resolves true when the account is present, false when MantleDB could not be reached.
+   * Make sure the built-in owner account exists in the data store (idempotent, safe to call often).
+   * Resolves true when the account is present, false when the data store could not be reached.
    */
   function ensureOwnerAccount() {
     if (ownerSeedPromise) return ownerSeedPromise;
     ownerSeedPromise = (async () => {
       try {
         const path = accountPath(OWNER.username);
-        const existing = await global.Mantle.getRaw(path);
+        const existing = await global.CrashStore.getRaw(path);
         if (existing && existing.hash) {
           if (existing.role !== OWNER.role || existing.displayName !== OWNER.displayName) {
-            await global.Mantle.putRaw(path, Object.assign({}, existing, {
+            await global.CrashStore.putRaw(path, Object.assign({}, existing, {
               displayName: OWNER.displayName, role: OWNER.role,
               projects: Array.isArray(existing.projects) ? existing.projects : []
             }));
           }
           return true;
         }
-        await global.Mantle.putRaw(path, {
+        await global.CrashStore.putRaw(path, {
           username: OWNER.username,
           displayName: OWNER.displayName,
           role: OWNER.role,
@@ -174,7 +274,7 @@
 
     let account;
     try {
-      account = await global.Mantle.getRaw(accountPath(username));
+      account = await global.CrashStore.getRaw(accountPath(username));
     } catch (e) {
       throw new Error('Could not reach the account server: ' + (e.message || 'network error'));
     }
@@ -188,14 +288,15 @@
       role: account.role === OWNER.role ? OWNER.role : 'user'
     };
     setSession(session);
+    await serverLogin(username, password);
     return session;
   }
 
-  function signOut() { setSession(null); }
+  function signOut() { setSession(null); clearServerToken(); }
 
   /** Ask the server for the full account record of the signed-in user (without the hash). */
   async function fetchProfile(username) {
-    const acc = await global.Mantle.getRaw(accountPath(username));
+    const acc = await global.CrashStore.getRaw(accountPath(username));
     if (!acc) return null;
     return {
       username: acc.username, displayName: acc.displayName || acc.username,
@@ -212,7 +313,7 @@
   function projectPath(username, id) { return 'projects/' + username + '/' + id; }
 
   async function readAccount(username) {
-    const acc = await global.Mantle.getRaw(accountPath(username));
+    const acc = await global.CrashStore.getRaw(accountPath(username));
     return (acc && acc.username) ? acc : null;
   }
 
@@ -228,7 +329,7 @@
       projects: projects
     };
     if (acc.role) record.role = acc.role;
-    await global.Mantle.putRaw(accountPath(acc.username), record);
+    await global.CrashStore.putRaw(accountPath(acc.username), record);
   }
 
   /** Save a project into the signed-in user's account (also refreshes the account index). */
@@ -243,7 +344,7 @@
     copy.author = session.displayName || copy.author || username;
     delete copy._localOnly;
 
-    await global.Mantle.putRaw(projectPath(username, id), copy);
+    await global.CrashStore.putRaw(projectPath(username, id), copy);
 
     const entry = {
       id: id,
@@ -278,14 +379,14 @@
   /** Load one full project from the account. Returns null if it no longer exists. */
   async function loadAccountProject(session, id) {
     if (!session || !session.username || !PROJECT_ID_RE.test(String(id))) return null;
-    const data = await global.Mantle.getRaw(projectPath(session.username, id));
+    const data = await global.CrashStore.getRaw(projectPath(session.username, id));
     return (data && typeof data === 'object' && Array.isArray(data.sprites)) ? data : null;
   }
 
   /** Delete a project from the account (the local copy in the browser is not touched). */
   async function deleteAccountProject(session, id) {
     if (!session || !session.username || !PROJECT_ID_RE.test(String(id))) throw new Error('Invalid project.');
-    await global.Mantle.deleteRaw(projectPath(session.username, id));
+    await global.CrashStore.deleteRaw(projectPath(session.username, id));
     try {
       const acc = await readAccount(session.username);
       if (acc) {
@@ -295,79 +396,15 @@
     } catch (e) { /* entry is deleted; a stale index row will simply fail to open */ }
   }
 
-  // ---- owner tools -------------------------------------------------------------
-  // These run only in the owner's browser. They check the signed-in session, but
-  // because the whole app is static, anyone who edits localStorage can pretend to be
-  // the owner — see README → "Security notes" before relying on this.
-  function requireOwner(session, what) {
-    if (!isOwner(session)) throw new Error('Only the site owner can ' + what + '.');
-  }
-
-  /** Every account in the namespace, owner first. Requires an owner session. */
-  async function listAccounts(session) {
-    requireOwner(session, 'manage accounts');
-    const entries = await global.Mantle.list();
-    const names = entries
-      .map(e => String(e.path || ''))
-      .filter(p => p.indexOf('accounts/') === 0 && p.length > 9 && p.indexOf('/', 9) === -1)
-      .map(p => p.slice(9))
-      .filter(n => USERNAME_RE.test(n));
-    const results = await Promise.allSettled(names.map(n => readAccount(n)));
-    const out = [];
-    results.forEach(r => {
-      if (r.status !== 'fulfilled' || !r.value || !r.value.username) return;
-      const a = r.value;
-      out.push({
-        username: a.username,
-        displayName: a.displayName || a.username,
-        role: a.role === OWNER.role ? OWNER.role : 'user',
-        createdAt: a.createdAt || 0,
-        projectCount: Array.isArray(a.projects) ? a.projects.length : 0
-      });
-    });
-    out.sort((a, b) => (a.role === b.role ? a.username.localeCompare(b.username) : (a.role === OWNER.role ? -1 : 1)));
-    return out;
-  }
-
-  /** Delete an account together with all projects stored in it and every game it published. */
-  async function ownerDeleteAccount(session, username) {
-    requireOwner(session, 'delete accounts');
-    const name = String(username || '').trim().toLowerCase();
-    if (!USERNAME_RE.test(name)) throw new Error('Invalid username.');
-    if (name === OWNER.username) throw new Error('The owner account cannot be deleted.');
-
-    const entries = await global.Mantle.list();
-    const prefix = 'projects/' + name + '/';
-    const projectPaths = entries.map(e => String(e.path || '')).filter(p => p.indexOf(prefix) === 0);
-    const games = (await global.Mantle.listGames()).filter(g => g.project.owner === name);
-
-    let projectsDeleted = 0;
-    for (const p of projectPaths) {
-      try { await global.Mantle.deleteRaw(p); projectsDeleted++; } catch (e) { /* keep going */ }
-    }
-    let gamesDeleted = 0;
-    for (const g of games) {
-      try { await global.Mantle.deleteRaw('games/' + g.slug); gamesDeleted++; } catch (e) { /* keep going */ }
-    }
-    let accountDeleted = false;
-    if (await readAccount(name)) {
-      await global.Mantle.deleteRaw(accountPath(name));
-      accountDeleted = true;
-    }
-    return { projects: projectsDeleted, games: gamesDeleted, account: accountDeleted };
-  }
-
-  /** Delete any published game by slug. */
-  async function ownerDeleteGame(session, slug) {
-    requireOwner(session, 'delete games');
-    if (!global.Mantle.SLUG_RE.test(String(slug || ''))) throw new Error('Invalid game link.');
-    await global.Mantle.deleteRaw('games/' + slug);
-  }
+  // Owner tools (accounts, credits, deleting accounts) live on the server:
+  // start it with "node server/server.js" and open owner.html. Nothing here can
+  // grant credits or delete accounts.
 
   global.CrashAuth = {
     USERNAME_RE, MIN_PASSWORD, MAX_DISPLAY, OWNER_USERNAME: OWNER.username, OWNER_DISPLAY_NAME: OWNER.displayName,
     signUp, signIn, signOut, getSession, fetchProfile, ensureOwnerAccount, isOwner,
     saveAccountProject, listAccountProjects, loadAccountProject, deleteAccountProject,
-    listAccounts, ownerDeleteAccount, ownerDeleteGame
+    apiBase, api, serverLogin, getServerToken, setServerToken, clearServerToken,
+    getOwnerToken, setOwnerToken
   };
 })(window);

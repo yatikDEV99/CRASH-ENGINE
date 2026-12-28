@@ -19,6 +19,9 @@
     { id: 'sensing', name: 'Sensing', color: '#5CB1D6', icon: '👆' },
     { id: 'operators', name: 'Operators', color: '#59C059', icon: '➗' },
     { id: 'variables', name: 'Variables', color: '#FF8C1A', icon: '📦' },
+    { id: 'lists', name: 'Lists', color: '#FF661A', icon: '📋' },
+    { id: 'text', name: 'Text', color: '#0284C7', icon: '🔤' },
+    { id: 'anim', name: 'Animation', color: '#D946EF', icon: '🎞️' },
     { id: 'pen', name: 'Pen', color: '#0FBD8C', icon: '✏️' },
     { id: 'arcade', name: 'Arcade', color: '#FF6680', icon: '🕹️' },
     { id: 'maker', name: 'Maker', color: '#10B981', icon: '🛠️' }
@@ -200,10 +203,14 @@
     { type: 'looks_seteffect', cat: 'looks', shape: 'stack', text: 'set [EFFECT] effect to %VALUE', inputs: { VALUE: { kind: 'number', default: 0 } }, fields: { EFFECT: { from: 'effects' } } },
     { type: 'looks_changeeffect', cat: 'looks', shape: 'stack', text: 'change [EFFECT] effect by %VALUE', inputs: { VALUE: { kind: 'number', default: 25 } }, fields: { EFFECT: { from: 'effects' } } },
     { type: 'looks_cleareffects', cat: 'looks', shape: 'stack', text: 'clear graphic effects' },
+    { type: 'looks_front', cat: 'looks', shape: 'stack', text: 'go to front layer' },
+    { type: 'looks_back', cat: 'looks', shape: 'stack', text: 'go to back layer' },
 
     // ---------------- Sound
     { type: 'sound_play', cat: 'sound', shape: 'stack', text: 'start sound [SOUND]', fields: { SOUND: { from: 'sounds' } } },
     { type: 'sound_stopallsounds', cat: 'sound', shape: 'stack', text: 'stop all sounds' },
+    { type: 'sound_playnote', cat: 'sound', shape: 'stack', text: 'play note %NOTE for %BEATS beats', inputs: { NOTE: { kind: 'number', default: 60 }, BEATS: { kind: 'number', default: 0.5 } } },
+    { type: 'sound_setvolume', cat: 'sound', shape: 'stack', text: 'set volume to %VOLUME %', inputs: { VOLUME: { kind: 'number', default: 100 } } },
 
     // ---------------- Events
     { type: 'events_whenflagclicked', cat: 'events', shape: 'hat', text: 'when 🏁 clicked' },
@@ -212,6 +219,7 @@
     { type: 'events_whenbroadcast', cat: 'events', shape: 'hat', text: 'when I receive [MSG]', fields: { MSG: { from: 'messages', allowNew: true } } },
     { type: 'events_broadcast', cat: 'events', shape: 'stack', text: 'broadcast [MSG]', fields: { MSG: { from: 'messages', allowNew: true } } },
     { type: 'events_broadcastwait', cat: 'events', shape: 'stack', text: 'broadcast [MSG] and wait', fields: { MSG: { from: 'messages', allowNew: true } } },
+    { type: 'events_whenbackdropswitch', cat: 'events', shape: 'hat', text: 'when backdrop switches to [BACKDROP]', fields: { BACKDROP: { from: 'backdrops' } } },
 
     // ---------------- Control
     { type: 'control_wait', cat: 'control', shape: 'stack', text: 'wait %SECS seconds', inputs: { SECS: { kind: 'number', default: 1 } } },
@@ -254,11 +262,39 @@
     { type: 'operator_letter_of', cat: 'operators', shape: 'reporter', text: 'letter %LETTER of %STRING', inputs: { LETTER: { kind: 'number', default: 1 }, STRING: { kind: 'text', default: 'apple' } } },
     { type: 'operator_length', cat: 'operators', shape: 'reporter', text: 'length of %STRING', inputs: { STRING: { kind: 'text', default: 'apple' } } },
     { type: 'operator_contains', cat: 'operators', shape: 'boolean', text: '%STRING contains %SUBSTRING ?', inputs: { STRING: { kind: 'text', default: 'apple' }, SUBSTRING: { kind: 'text', default: 'a' } } },
+    { type: 'operator_pow', cat: 'operators', shape: 'reporter', text: '%A to the power of %B', inputs: { A: { kind: 'number', default: 2 }, B: { kind: 'number', default: 3 } } },
 
     // ---------------- Variables
     { type: 'variables_set', cat: 'variables', shape: 'stack', text: 'set [VAR] to %VALUE', inputs: { VALUE: { kind: 'text', default: '0' } }, fields: { VAR: { from: 'variables', allowNew: true } } },
     { type: 'variables_change', cat: 'variables', shape: 'stack', text: 'change [VAR] by %VALUE', inputs: { VALUE: { kind: 'number', default: 1 } }, fields: { VAR: { from: 'variables', allowNew: true } } },
     { type: 'variables_get', cat: 'variables', shape: 'reporter', text: '[VAR]', fields: { VAR: { from: 'variables', allowNew: true } } },
+
+    // ---------------- Lists
+    { type: 'lists_append', cat: 'lists', shape: 'stack', text: 'add %VALUE to [LIST]', inputs: { VALUE: { kind: 'text', default: 'thing' } }, fields: { LIST: { from: 'lists', allowNew: true } } },
+    { type: 'lists_delete', cat: 'lists', shape: 'stack', text: 'delete %INDEX of [LIST]', inputs: { INDEX: { kind: 'number', default: 1 } }, fields: { LIST: { from: 'lists', allowNew: true } } },
+    { type: 'lists_insert', cat: 'lists', shape: 'stack', text: 'insert %VALUE at %INDEX of [LIST]', inputs: { VALUE: { kind: 'text', default: 'thing' }, INDEX: { kind: 'number', default: 1 } }, fields: { LIST: { from: 'lists', allowNew: true } } },
+    { type: 'lists_setitem', cat: 'lists', shape: 'stack', text: 'replace item %INDEX of [LIST] with %VALUE', inputs: { INDEX: { kind: 'number', default: 1 }, VALUE: { kind: 'text', default: 'thing' } }, fields: { LIST: { from: 'lists', allowNew: true } } },
+    { type: 'lists_clearall', cat: 'lists', shape: 'stack', text: 'delete all of [LIST]', fields: { LIST: { from: 'lists', allowNew: true } } },
+    { type: 'lists_item', cat: 'lists', shape: 'reporter', text: 'item %INDEX of [LIST]', inputs: { INDEX: { kind: 'number', default: 1 } }, fields: { LIST: { from: 'lists', allowNew: true } } },
+    { type: 'lists_len', cat: 'lists', shape: 'reporter', text: 'length of [LIST]', fields: { LIST: { from: 'lists', allowNew: true } } },
+    { type: 'lists_has', cat: 'lists', shape: 'boolean', text: '[LIST] contains %VALUE ?', inputs: { VALUE: { kind: 'text', default: 'thing' } }, fields: { LIST: { from: 'lists', allowNew: true } } },
+    { type: 'lists_index', cat: 'lists', shape: 'reporter', text: 'item # of %VALUE in [LIST]', inputs: { VALUE: { kind: 'text', default: 'thing' } }, fields: { LIST: { from: 'lists', allowNew: true } } },
+
+    // ---------------- Text (easy text on stage + text helpers) ----------------
+    { type: 'text_show', cat: 'text', shape: 'stack', level: 'easy', text: 'show text %TEXT at x %X y %Y', inputs: { TEXT: { kind: 'text', default: 'Hello!' }, X: { kind: 'number', default: 0 }, Y: { kind: 'number', default: 80 } } },
+    { type: 'text_showfor', cat: 'text', shape: 'stack', level: 'easy', text: 'show text %TEXT at x %X y %Y for %SECS seconds', inputs: { TEXT: { kind: 'text', default: 'Hello!' }, X: { kind: 'number', default: 0 }, Y: { kind: 'number', default: 80 }, SECS: { kind: 'number', default: 2 } } },
+    { type: 'text_clear', cat: 'text', shape: 'stack', level: 'easy', text: 'clear all stage text' },
+    { type: 'text_repeat', cat: 'text', shape: 'reporter', level: 'easy', text: 'repeat text %TEXT %TIMES times', inputs: { TEXT: { kind: 'text', default: 'ha' }, TIMES: { kind: 'number', default: 3 } } },
+    { type: 'text_reverse', cat: 'text', shape: 'reporter', level: 'easy', text: 'reverse text %TEXT', inputs: { TEXT: { kind: 'text', default: 'hello' } } },
+    { type: 'text_capitalize', cat: 'text', shape: 'reporter', level: 'easy', text: 'capitalize text %TEXT', inputs: { TEXT: { kind: 'text', default: 'hello world' } } },
+    { type: 'text_count', cat: 'text', shape: 'reporter', level: 'easy', text: 'count %PART in %TEXT', inputs: { PART: { kind: 'text', default: 'a' }, TEXT: { kind: 'text', default: 'banana' } } },
+    { type: 'text_number', cat: 'text', shape: 'reporter', level: 'easy', text: 'number from %TEXT', inputs: { TEXT: { kind: 'text', default: '42' } } },
+    { type: 'text_word', cat: 'text', shape: 'reporter', level: 'easy', text: 'word %N of %TEXT', inputs: { N: { kind: 'number', default: 1 }, TEXT: { kind: 'text', default: 'hello world' } } },
+
+    // ---------------- Animation (frame-by-frame, like MakeCode Arcade) ----------------
+    { type: 'anim_play', cat: 'anim', shape: 'stack', text: 'play animation [ANIM] [MODE]', fields: { ANIM: { from: 'animations' }, MODE: { from: 'animmodes', default: 'auto' } } },
+    { type: 'anim_stop', cat: 'anim', shape: 'stack', text: 'stop animation' },
+    { type: 'anim_whenend', cat: 'anim', shape: 'hat', text: 'when animation finishes' },
 
     // ---------------- Pen
     { type: 'pen_clear', cat: 'pen', shape: 'stack', text: 'erase all' },
@@ -266,6 +302,7 @@
     { type: 'pen_up', cat: 'pen', shape: 'stack', text: 'pen up' },
     { type: 'pen_setcolor', cat: 'pen', shape: 'stack', text: 'set pen color to [COLOR]', fields: { COLOR: { kind: 'color', default: PALETTE_DEFAULT } } },
     { type: 'pen_setsize', cat: 'pen', shape: 'stack', text: 'set pen size to %SIZE', inputs: { SIZE: { kind: 'number', default: 3 } } },
+    { type: 'pen_stamp', cat: 'pen', shape: 'stack', text: 'stamp' },
 
     // ---------------- Arcade (MakeCode-Arcade-style physics) ----------------
     { type: 'arcade_setgravity', cat: 'arcade', shape: 'stack', text: 'set gravity to %VALUE', inputs: { VALUE: { kind: 'number', default: 1 } } },
@@ -285,6 +322,7 @@
     { type: 'arcade_gameover', cat: 'arcade', shape: 'boolean', text: 'out of lives?' },
     { type: 'arcade_shake', cat: 'arcade', shape: 'stack', text: 'shake screen for %SECS seconds', inputs: { SECS: { kind: 'number', default: 0.4 } } },
     { type: 'arcade_flash', cat: 'arcade', shape: 'stack', text: 'flash screen [COLOR]', fields: { COLOR: { from: 'flashcolors' } } },
+    { type: 'arcade_bounceedges', cat: 'arcade', shape: 'stack', text: 'bounce off edges (keep speed)' },
     { type: 'events_when_touching', cat: 'arcade', shape: 'hat', text: 'when touching [TARGET]', fields: { TARGET: { from: 'touching' } } },
 
     // ---------------- Maker (extra blocks beyond Scratch, sorted easy → pro) ----------------
@@ -297,12 +335,20 @@
     { type: 'maker_clamp', cat: 'maker', shape: 'reporter', level: 'easy', text: 'clamp %NUM between %LOW and %HIGH', inputs: { NUM: { kind: 'number', default: 0 }, LOW: { kind: 'number', default: -100 }, HIGH: { kind: 'number', default: 100 } } },
     { type: 'maker_pointtowards', cat: 'maker', shape: 'stack', level: 'easy', text: 'point towards [TARGET]', fields: { TARGET: { from: 'otherSprites' } } },
     { type: 'maker_between', cat: 'maker', shape: 'boolean', level: 'easy', text: '%NUM is between %LOW and %HIGH ?', inputs: { NUM: { kind: 'number', default: 0 }, LOW: { kind: 'number', default: -10 }, HIGH: { kind: 'number', default: 10 } } },
+    { type: 'maker_min', cat: 'maker', shape: 'reporter', level: 'easy', text: 'min of %A and %B', inputs: { A: { kind: 'number', default: 0 }, B: { kind: 'number', default: 0 } } },
+    { type: 'maker_max', cat: 'maker', shape: 'reporter', level: 'easy', text: 'max of %A and %B', inputs: { A: { kind: 'number', default: 0 }, B: { kind: 'number', default: 0 } } },
+    { type: 'maker_randomfloat', cat: 'maker', shape: 'reporter', level: 'easy', text: 'pick random decimal from %FROM to %TO', inputs: { FROM: { kind: 'number', default: 0 }, TO: { kind: 'number', default: 1 } } },
 
     { type: 'maker_roundto', cat: 'maker', shape: 'reporter', level: 'medium', text: 'round %NUM to %PLACES decimal places', inputs: { NUM: { kind: 'number', default: 3.14159 }, PLACES: { kind: 'number', default: 2 } } },
     { type: 'maker_replace', cat: 'maker', shape: 'reporter', level: 'medium', text: 'replace %OLD with %NEW in %TEXT', inputs: { OLD: { kind: 'text', default: 'a' }, NEW: { kind: 'text', default: 'o' }, TEXT: { kind: 'text', default: 'banana' } } },
     { type: 'maker_save', cat: 'maker', shape: 'stack', level: 'medium', text: 'save %VALUE in slot [SLOT]', inputs: { VALUE: { kind: 'text', default: '0' } }, fields: { SLOT: { from: 'slots' } } },
     { type: 'maker_load', cat: 'maker', shape: 'reporter', level: 'medium', text: 'value in slot [SLOT]', fields: { SLOT: { from: 'slots' } } },
     { type: 'maker_mathop', cat: 'maker', shape: 'reporter', level: 'medium', text: '[FUNC] of %NUM', inputs: { NUM: { kind: 'number', default: 9 } }, fields: { FUNC: { from: 'mathops' } } },
+    { type: 'maker_trim', cat: 'maker', shape: 'reporter', level: 'medium', text: 'trim spaces from %TEXT', inputs: { TEXT: { kind: 'text', default: '  hello  ' } } },
+    { type: 'maker_substring', cat: 'maker', shape: 'reporter', level: 'medium', text: 'letters %FROM to %TO of %TEXT', inputs: { FROM: { kind: 'number', default: 1 }, TO: { kind: 'number', default: 3 }, TEXT: { kind: 'text', default: 'hello' } } },
+    { type: 'maker_startswith', cat: 'maker', shape: 'boolean', level: 'medium', text: '%TEXT starts with %PREFIX ?', inputs: { TEXT: { kind: 'text', default: 'hello' }, PREFIX: { kind: 'text', default: 'he' } } },
+    { type: 'maker_endswith', cat: 'maker', shape: 'boolean', level: 'medium', text: '%TEXT ends with %SUFFIX ?', inputs: { TEXT: { kind: 'text', default: 'hello' }, SUFFIX: { kind: 'text', default: 'lo' } } },
+    { type: 'maker_indexof', cat: 'maker', shape: 'reporter', level: 'medium', text: 'position of %NEEDLE in %TEXT', inputs: { NEEDLE: { kind: 'text', default: 'l' }, TEXT: { kind: 'text', default: 'hello' } } },
 
     { type: 'maker_regexmatch', cat: 'maker', shape: 'boolean', level: 'pro', text: '%TEXT matches pattern %PATTERN ?', inputs: { TEXT: { kind: 'text', default: 'hello123' }, PATTERN: { kind: 'text', default: '[0-9]+' } } },
     { type: 'maker_lerp', cat: 'maker', shape: 'reporter', level: 'pro', text: 'lerp from %A to %B by %T', inputs: { A: { kind: 'number', default: 0 }, B: { kind: 'number', default: 100 }, T: { kind: 'number', default: 0.5 } } },
@@ -330,7 +376,9 @@
   const MATH_OPS = [
     { v: 'sqrt', l: 'square root' }, { v: 'abs', l: 'absolute value' }, { v: 'floor', l: 'floor' },
     { v: 'ceil', l: 'ceiling' }, { v: 'log', l: 'log₁₀' }, { v: 'ln', l: 'natural log' },
-    { v: 'sin', l: 'sin' }, { v: 'cos', l: 'cos' }, { v: 'tan', l: 'tan' }
+    { v: 'sin', l: 'sin' }, { v: 'cos', l: 'cos' }, { v: 'tan', l: 'tan' },
+    { v: 'asin', l: 'asin' }, { v: 'acos', l: 'acos' }, { v: 'atan', l: 'atan' },
+    { v: 'exp', l: 'e ^' }, { v: 'pow10', l: '10 ^' }
   ];
   const BIT_OPS = [
     { v: 'and', l: 'bitwise AND' }, { v: 'or', l: 'bitwise OR' }, { v: 'xor', l: 'bitwise XOR' },
@@ -352,6 +400,7 @@
     const from = fieldDef.from;
     project = project || { sprites: [], variables: [], broadcasts: [], assets: [] };
     if (from === 'variables') return (project.variables || []).map(v => ({ v: v.id, l: v.name }));
+    if (from === 'lists') return (project.lists || []).map(l => ({ v: l.id, l: l.name }));
     if (from === 'messages') return (project.broadcasts || []).map(m => ({ v: m, l: m }));
     if (from === 'keys') return KEYS.map(k => ({ v: k, l: keyLabel(k) }));
     if (from === 'touching') {
@@ -380,6 +429,11 @@
       projectAssets(project, 'backdrop').forEach(a => list.push({ v: 'asset:' + a.id, l: '🖼 ' + String(a.name || 'My backdrop').slice(0, 16) }));
       return list;
     }
+    if (from === 'animations') {
+      const list = (project.animations || []).map(a => ({ v: a.id, l: a.name || 'Animation' }));
+      return list.length ? list : [{ v: '', l: '— make one in 🎬 Animation —' }];
+    }
+    if (from === 'animmodes') return [{ v: 'auto', l: 'as set' }, { v: 'loop', l: 'loop' }, { v: 'once', l: 'once' }];
     if (from === 'slots') return SLOT_OPTIONS;
     if (from === 'mathops') return MATH_OPS;
     if (from === 'bitops') return BIT_OPS;

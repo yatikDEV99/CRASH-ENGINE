@@ -1,4 +1,4 @@
-/* Crash Engine — editor: block workspace, drag & drop, sprites, stage, publishing. */
+﻿/* Crash Engine — editor: block workspace, drag & drop, sprites, stage, publishing. */
 (function () {
   'use strict';
 
@@ -19,6 +19,14 @@
   let project = null;
   let currentSpriteId = null;
   let currentCat = 'motion';
+  let codeMode = 'blocks';   // 'blocks' | 'js' (JavaScript view for the selected sprite) | 'anim' (Animation tab)
+  let jsDirty = false;       // true when the JavaScript text has edits that were not applied to blocks yet
+  let jsErrorLine = 0;       // 1-based line of the last JavaScript error (highlighted in the editor)
+  let animSelId = null;      // selected animation id in the Animation tab
+  let animSelFrame = 0;      // selected frame index in the Animation tab
+  let animPlaying = false;   // true while the Animation tab preview is playing
+  let animRaf = 0;           // requestAnimationFrame handle for the preview playback
+  let animPlayStart = 0;     // performance.now() when preview playback (re)started
   let rt = null;
   let editSnapshot = null;
   let titleSnapshot = null;
@@ -76,7 +84,7 @@
   function normalizeProject(p) {
     p = p || {};
     const hasId = p.id && String(p.id).indexOf('p') === 0;
-    const out = global.Mantle.normalizeGame(p, hasId ? p.id : uid('p'));
+    const out = global.CrashStore.normalizeGame(p, hasId ? p.id : uid('p'));
     out.format = (global.CRASH_CONFIG && global.CRASH_CONFIG.projectFormat) || 'crash-engine/1';
     out.title = String(p.title || 'Untitled game');
     out.author = String(p.author || '');
@@ -88,6 +96,11 @@
       id: v.id || ('v' + i),
       name: String(v.name || ('variable' + (i + 1))).slice(0, 40),
       value: v.value === undefined ? 0 : v.value
+    }));
+    out.lists = (out.lists || []).map((l, i) => ({
+      id: l.id || ('l' + i),
+      name: String(l.name || ('list' + (i + 1))).slice(0, 40),
+      items: Array.isArray(l.items) ? l.items.slice(0, 500) : []
     }));
     out.broadcasts = out.broadcasts.map(m => String(m).slice(0, 40)).filter(Boolean);
     out.stage = out.stage || { backdrop: 'sky' };
@@ -578,12 +591,18 @@
   }
 
   function undo() {
+    if (codeMode === 'js' && jsDirty) {
+      // First undo applies the pending JavaScript edits (so a second undo reverts them).
+      flushJs();
+      return;
+    }
     if (!undoStack.length) return;
     redoStack.push(snapshot());
     project = JSON.parse(undoStack.pop());
     afterHistory();
   }
   function redo() {
+    if (codeMode === 'js' && !flushJs()) return;
     if (!redoStack.length) return;
     undoStack.push(snapshot());
     project = JSON.parse(redoStack.pop());
@@ -592,6 +611,9 @@
   function afterHistory() {
     if (!project.sprites.find(s => s.id === currentSpriteId)) currentSpriteId = project.sprites[0].id;
     editSnapshot = null;
+    jsDirty = false;
+    jsErrorLine = 0;
+    stopAnimPlay();
     renderAll();
     if (rt) rt.load(project);
     saveSoon();
@@ -771,6 +793,10 @@
       const btn = el('button', { class: 'make-var', type: 'button', 'data-action': 'new-variable' }, '＋ Make a Variable');
       list.appendChild(btn);
     }
+    if (currentCat === 'lists') {
+      const btn = el('button', { class: 'make-var', type: 'button', 'data-action': 'new-list' }, '＋ Make a List');
+      list.appendChild(btn);
+    }
     let lastLevel = null;
     (global.BLOCKS_BY_CAT[currentCat] || []).forEach(def => {
       if (def.level && def.level !== lastLevel) {
@@ -792,6 +818,12 @@
   // Workspace
   // ============================================================================
   function renderWorkspace() {
+    if (codeMode === 'js') {
+      // Keep unsaved JavaScript text as-is; otherwise mirror the sprite's blocks.
+      if (!jsDirty) syncJsFromBlocks();
+      return;
+    }
+    if (codeMode === 'anim') return; // the Animation tab has its own panel
     const sprite = currentSprite();
     const scripts = $('scripts');
     scripts.innerHTML = '';
@@ -812,6 +844,674 @@
     });
     const line = el('div', { class: 'drop-line', id: 'drop-line' });
     scripts.appendChild(line);
+  }
+
+  // ============================================================================
+  // JavaScript view (MakeCode-Arcade style): the selected sprite's blocks as
+  // editable JavaScript. "Apply to Blocks" compiles the text back into real
+  // block scripts — blocks stay the source of truth and run on the same runtime.
+  // ============================================================================
+  function jsCodeEl() { return $('js-code'); }
+
+  function setJsStatus(msg, kind) {
+    const statusEl = $('js-status');
+    if (!statusEl) return;
+    if (!msg) { statusEl.hidden = true; statusEl.textContent = ''; statusEl.className = 'js-status'; return; }
+    statusEl.hidden = false;
+    statusEl.textContent = msg;
+    statusEl.className = 'js-status' + (kind ? ' ' + kind : '');
+  }
+
+  function updateJsErrorLine() {
+    const ta = jsCodeEl(), band = $('js-errorline');
+    if (!band || !ta) return;
+    if (!jsErrorLine) { band.hidden = true; return; }
+    const top = 12 + (jsErrorLine - 1) * 20 - ta.scrollTop;
+    band.hidden = false;
+    band.style.top = top + 'px';
+  }
+
+  function updateGutter() {
+    const ta = jsCodeEl(), gutter = $('js-gutter');
+    if (!ta || !gutter) return;
+    const lines = Math.max(1, ta.value.split('\n').length);
+    let out = '';
+    for (let i = 1; i <= lines; i++) out += i + '\n';
+    if (gutter.textContent !== out) gutter.textContent = out;
+    gutter.scrollTop = ta.scrollTop;
+    updateJsErrorLine();
+  }
+
+  function syncJsFromBlocks() {
+    const ta = jsCodeEl();
+    if (!ta || !project) return;
+    const sprite = currentSprite();
+    let code = '';
+    try {
+      if (global.CrashCode) code = global.CrashCode.toJS(project, sprite && sprite.id);
+    } catch (e) { code = ''; }
+    ta.value = code;
+    ta.scrollTop = 0;
+    jsDirty = false;
+    jsErrorLine = 0;
+    updateGutter();
+    if (!code) {
+      setJsStatus('No scripts yet for this sprite. Write some JavaScript, then press Apply to Blocks (Ctrl+Enter) — it becomes real blocks you can run and keep editing.', '');
+    } else {
+      setJsStatus('This is the JavaScript version of the selected sprite\'s blocks. Edit it, then press Apply to Blocks (Ctrl+Enter).', '');
+    }
+  }
+
+  function updateCodeModeUI() {
+    const tb = $('tab-blocks'), tj = $('tab-js'), ta = $('tab-anim');
+    const ws = $('workspace'), jp = $('js-panel'), ap = $('anim-panel');
+    const copyBtn = $('btn-js-copy'), applyBtn = $('btn-js-apply'), hint = $('js-hint');
+    const isBlocks = codeMode === 'blocks', isJs = codeMode === 'js', isAnim = codeMode === 'anim';
+    if (tb) { tb.classList.toggle('active', isBlocks); tb.setAttribute('aria-selected', isBlocks ? 'true' : 'false'); }
+    if (tj) { tj.classList.toggle('active', isJs); tj.setAttribute('aria-selected', isJs ? 'true' : 'false'); }
+    if (ta) { ta.classList.toggle('active', isAnim); ta.setAttribute('aria-selected', isAnim ? 'true' : 'false'); }
+    if (ws) ws.hidden = !isBlocks;
+    if (jp) jp.hidden = !isJs;
+    if (ap) ap.hidden = !isAnim;
+    if (copyBtn) copyBtn.hidden = !isJs;
+    if (applyBtn) applyBtn.hidden = !isJs;
+    if (hint) hint.textContent = isJs ? 'JavaScript' : (isAnim ? 'Animation' : '');
+    const ide = document.querySelector('.ide');
+    if (ide) ide.classList.toggle('mode-anim', isAnim);
+    if (isAnim) renderAnimPanel();
+    else stopAnimPlay();
+  }
+
+  /** Compile the JavaScript textarea into the selected sprite's blocks. Returns true on success. */
+  function applyJs(opts) {
+    opts = opts || {};
+    if (codeMode !== 'js' || !project) return true;
+    const ta = jsCodeEl();
+    if (!ta) return true;
+    if (!jsDirty && !opts.force) return true;
+    const sprite = currentSprite();
+    if (!sprite) return false;
+    if (!global.CrashCode) {
+      setJsStatus('The JavaScript compiler did not load — refresh the page and try again.', 'error');
+      return false;
+    }
+    const before = snapshot();
+    let res;
+    try {
+      res = global.CrashCode.fromJS(ta.value, project, sprite.id);
+    } catch (err) {
+      jsDirty = true;
+      jsErrorLine = (err && err.line) || 0;
+      setJsStatus((err && err.message) || 'Could not read this JavaScript.', 'error');
+      updateJsErrorLine();
+      if (jsErrorLine) {
+        // put the caret on the offending line so it is easy to fix
+        const lines = ta.value.split('\n');
+        let pos = 0;
+        for (let i = 0; i < jsErrorLine - 1 && i < lines.length; i++) pos += lines[i].length + 1;
+        try { ta.focus(); ta.setSelectionRange(pos, pos + (lines[jsErrorLine - 1] || '').length); } catch (e) { /* */ }
+        updateJsErrorLine();
+      }
+      if (!opts.silent) toast('JavaScript error on line ' + (jsErrorLine || '?') + ' — fix it and press Apply again');
+      return false;
+    }
+    sprite.scripts = res.scripts;
+    sprite.scripts.forEach(sc => walkBlocks(sc, b => {
+      const def = global.BLOCK_DEFS[b.type];
+      if (def && def.body) def.body.forEach(m => { if (!Array.isArray(b[m])) b[m] = []; });
+      if (!b.inputs) b.inputs = {};
+      if (!b.fields) b.fields = {};
+    }));
+    jsDirty = false;
+    jsErrorLine = 0;
+    commitEdit(before);
+    reloadRuntime();
+    renderPalette();
+    renderWorkspace(); // regenerates tidy JavaScript from the applied blocks
+    let count = 0;
+    sprite.scripts.forEach(sc => walkBlocks(sc, () => { count++; }));
+    let msg = 'Applied to blocks ✓  ' + sprite.scripts.length + ' script' + (sprite.scripts.length === 1 ? '' : 's') + ', ' + count + ' block' + (count === 1 ? '' : 's') + '. Open the Blocks tab to see them, or press 🏁 to run.';
+    if (res.warnings && res.warnings.length) msg += '  ' + res.warnings.join(' · ') + '.';
+    setJsStatus(msg, res.warnings && res.warnings.length ? 'ok' : 'ok');
+    if (!opts.silent && res.warnings && res.warnings.length) toast(res.warnings.join(' · '));
+    return true;
+  }
+
+  /** Apply pending JavaScript edits before another action. Returns false if the JavaScript has errors. */
+  function flushJs() {
+    if (codeMode !== 'js' || !jsDirty) return true;
+    return applyJs();
+  }
+
+  function setCodeMode(mode) {
+    mode = mode === 'js' ? 'js' : (mode === 'anim' ? 'anim' : 'blocks');
+    if (mode === codeMode) return;
+    if (codeMode === 'js' && mode !== 'js' && !flushJs()) {
+      // Stay in JavaScript until errors are fixed, unless the user chooses to discard the edits.
+      const where = mode === 'anim' ? 'the Animation tab' : 'blocks';
+      const discard = global.confirm('Discard your unsaved JavaScript edits and leave the JavaScript tab for ' + where + '?\n\nOK = discard the JavaScript changes and continue\nCancel = keep editing the JavaScript');
+      if (!discard) return;
+      jsDirty = false;
+      jsErrorLine = 0;
+    }
+    if (codeMode === 'anim') stopAnimPlay();
+    codeMode = mode;
+    updateCodeModeUI();
+    renderWorkspace();
+    if (mode === 'anim') renderAnimPanel();
+  }
+
+  function copyJs() {
+    const ta = jsCodeEl();
+    if (!ta) return;
+    const text = ta.value || '';
+    const fallback = () => {
+      try {
+        ta.focus(); ta.select();
+        const ok = document.execCommand('copy');
+        ta.setSelectionRange(ta.selectionStart, ta.selectionStart);
+        toast(ok ? 'JavaScript copied to the clipboard' : 'Could not copy — select the text and copy it');
+      } catch (e) { toast('Could not copy — select the text and copy it'); }
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => toast('JavaScript copied to the clipboard'), fallback);
+    } else fallback();
+  }
+
+  function onJsInput() {
+    const ta = jsCodeEl();
+    if (!ta) return;
+    jsDirty = true;
+    jsErrorLine = 0;
+    setJsStatus('Edited — press Apply to Blocks (Ctrl+Enter) to turn this JavaScript into blocks.', 'edited');
+    updateGutter();
+  }
+
+  // Tab = 2 spaces, Enter keeps indentation (and opens a block), Ctrl+Enter = Apply to Blocks.
+  function onJsKeyDown(e) {
+    const ta = jsCodeEl();
+    if (!ta || e.target !== ta) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key === 'Enter') { e.preventDefault(); applyJs(); return; }
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      const s = ta.selectionStart, en = ta.selectionEnd;
+      if (e.shiftKey) {
+        const lineStart = ta.value.lastIndexOf('\n', s - 1) + 1;
+        const before = ta.value.slice(lineStart, s);
+        const m = /^( {1,2})/.exec(before);
+        if (m) ta.setRangeText('', lineStart, lineStart + m[1].length, 'preserve');
+      } else {
+        ta.setRangeText('  ', s, en, 'end');
+      }
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
+    if (e.key === 'Enter' && !e.shiftKey && !mod && !e.altKey) {
+      const s = ta.selectionStart;
+      if (s !== ta.selectionEnd) return; // let the browser replace the selection
+      const val = ta.value;
+      const lineStart = val.lastIndexOf('\n', s - 1) + 1;
+      const line = val.slice(lineStart, s);
+      const indent = (/^[ \t]*/.exec(line) || [''])[0];
+      const trimmed = line.trimEnd();
+      const last = trimmed.slice(-1);
+      const opens = last === '{' || last === '(';
+      const nextCh = val[s] || '';
+      const closing = last === '{' ? '}' : ')';
+      if (opens && nextCh === closing) {
+        // if (x) {| }  ->  new line with extra indent, closing bracket on its own line
+        e.preventDefault();
+        ta.setRangeText('\n' + indent + '  \n' + indent, s, s, 'end');
+        const caret = s + 1 + indent.length + 2;
+        ta.selectionStart = ta.selectionEnd = caret;
+        ta.dispatchEvent(new Event('input', { bubbles: true }));
+        return;
+      }
+      if (opens || indent) {
+        e.preventDefault();
+        ta.setRangeText('\n' + indent + (opens ? '  ' : ''), s, s, 'end');
+        ta.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    }
+  }
+
+  // ============================================================================
+  // Animation tab (MakeCode-Arcade style): named frame-by-frame animations kept
+  // in project.animations = [{ id, name, fps, loop, frames:[emoji|"asset:<id>"] }].
+  // Sprites play them with the 🎞️ Animation blocks (play / stop / when finishes).
+  // ============================================================================
+  function animList() {
+    if (!project) return [];
+    if (!Array.isArray(project.animations)) project.animations = [];
+    return project.animations;
+  }
+
+  /** The animation selected in the Animation tab (falls back to the first one). */
+  function selectedAnim() {
+    const list = animList();
+    if (!list.length) { animSelId = null; return null; }
+    let a = list.find(x => x && x.id === animSelId);
+    if (!a) { a = list[0]; animSelId = a.id; }
+    return a;
+  }
+
+  /** How many `play animation` blocks refer to an animation id (used before deleting). */
+  function animUsedCount(id) {
+    let n = 0;
+    (project.sprites || []).forEach(sp => (sp.scripts || []).forEach(sc => walkBlocks(sc, b => {
+      if (b && b.fields && b.fields.ANIM === id) n++;
+    })));
+    return n;
+  }
+
+  /** Frame index to draw right now (selected frame, or the clock frame while previewing). */
+  function animFrameAt(a, now) {
+    if (!a || !a.frames || !a.frames.length) return 0;
+    const n = a.frames.length;
+    if (!animPlaying) return Math.max(0, Math.min(n - 1, animSelFrame));
+    const fps = Math.max(1, Math.min(60, Number(a.fps) || 8));
+    const elapsed = Math.max(0, (now - animPlayStart) * fps / 1000);
+    if (a.loop === false) return Math.min(n - 1, Math.floor(elapsed));
+    return Math.floor(elapsed) % n;
+  }
+
+  const animImgCache = Object.create(null);
+
+  function drawAnimPreviewImage(ctx, src, cx, cy, box) {
+    if (!src) return;
+    let img = animImgCache[src];
+    if (!img) {
+      img = new Image();
+      img.onload = () => { if (codeMode === 'anim') drawAnimPreview(); };
+      img.src = src;
+      animImgCache[src] = img;
+    }
+    if (!img.complete || !img.naturalWidth) return; // loads in the background, then redraws
+    const scale = Math.min(box / img.naturalWidth, box / img.naturalHeight);
+    const w = img.naturalWidth * scale, h = img.naturalHeight * scale;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, cx - w / 2, cy - h / 2, w, h);
+  }
+
+  function drawAnimFrame(ctx, frame, cx, cy) {
+    if (isAssetRef(frame)) {
+      const src = costumeImage(frame);
+      if (src) drawAnimPreviewImage(ctx, src, cx, cy, 118);
+      else {
+        ctx.font = '700 64px sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'rgba(255,255,255,.6)';
+        ctx.fillText('🖼', cx, cy);
+      }
+      return;
+    }
+    ctx.font = '900 96px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fff';
+    ctx.fillText(String(frame || '❔'), cx, cy);
+  }
+
+  function drawAnimPreview() {
+    const cv = $('anim-preview');
+    if (!cv) return;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    const w = cv.width, h = cv.height;
+    ctx.save();
+    ctx.clearRect(0, 0, w, h);
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#232a63'); g.addColorStop(1, '#0c1024');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = 'rgba(255,255,255,.07)'; ctx.fillRect(0, h - 32, w, 32);
+    ctx.fillStyle = 'rgba(255,255,255,.05)';
+    for (let x = 20; x < w; x += 40) ctx.fillRect(x, h - 32, 1, 20);
+    const a = selectedAnim();
+    if (a && Array.isArray(a.frames) && a.frames.length) {
+      const idx = animFrameAt(a, performance.now());
+      drawAnimFrame(ctx, a.frames[idx], w / 2, h / 2 - 10);
+      ctx.font = '700 11px system-ui, sans-serif';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      ctx.fillStyle = 'rgba(255,255,255,.75)';
+      ctx.fillText((idx + 1) + ' / ' + a.frames.length + '  ·  ' + (a.fps || 8) + ' fps', 10, 9);
+      if (a.loop === false) ctx.fillText('plays once', w - 62, 9);
+    }
+    ctx.restore();
+  }
+
+  function highlightAnimFrame(idx) {
+    const strip = $('anim-frames');
+    if (!strip) return;
+    strip.querySelectorAll('.anim-frame').forEach((b, i) => b.classList.toggle('active', i === idx));
+  }
+  function setAnimFrameLabel(text) {
+    const label = $('anim-frame-label');
+    if (label && text) label.textContent = text;
+  }
+  function setAnimPlayLabel() {
+    const btn = $('anim-play');
+    if (btn) btn.textContent = animPlaying ? '⏸ Pause' : '▶ Play';
+  }
+
+  function stopAnimPlay() {
+    if (animRaf) { cancelAnimationFrame(animRaf); animRaf = 0; }
+    if (!animPlaying) { setAnimPlayLabel(); return; }
+    animPlaying = false;
+    setAnimPlayLabel();
+    if (!project) return;
+    const a = selectedAnim();
+    highlightAnimFrame(animSelFrame);
+    if (a && a.frames && a.frames.length) setAnimFrameLabel('Frame ' + (animSelFrame + 1) + ' of ' + a.frames.length);
+    drawAnimPreview();
+  }
+
+  function animTick() {
+    animRaf = 0;
+    if (!animPlaying || codeMode !== 'anim') return;
+    const a = selectedAnim();
+    if (!a || !Array.isArray(a.frames) || !a.frames.length) { stopAnimPlay(); return; }
+    const now = performance.now();
+    const n = a.frames.length;
+    const fps = Math.max(1, Math.min(60, Number(a.fps) || 8));
+    const elapsed = Math.max(0, (now - animPlayStart) * fps / 1000);
+    if (a.loop === false && elapsed >= n) {
+      // One-shot preview finished: rest on the last frame.
+      animPlaying = false;
+      animSelFrame = n - 1;
+      setAnimPlayLabel();
+      highlightAnimFrame(n - 1);
+      setAnimFrameLabel('Frame ' + n + ' of ' + n);
+      drawAnimPreview();
+      return;
+    }
+    const idx = a.loop === false ? Math.min(n - 1, Math.floor(elapsed)) : (Math.floor(elapsed) % n);
+    highlightAnimFrame(idx);
+    setAnimFrameLabel('Frame ' + (idx + 1) + ' of ' + n);
+    drawAnimPreview();
+    animRaf = requestAnimationFrame(animTick);
+  }
+
+  function toggleAnimPlay() {
+    const a = selectedAnim();
+    if (!a) return;
+    if (animPlaying) { stopAnimPlay(); return; }
+    animPlaying = true;
+    animPlayStart = performance.now();
+    setAnimPlayLabel();
+    if (animRaf) cancelAnimationFrame(animRaf);
+    animRaf = requestAnimationFrame(animTick);
+  }
+
+  function stepAnimFrame(dir) {
+    const a = selectedAnim();
+    if (!a || !a.frames || !a.frames.length) return;
+    stopAnimPlay();
+    const n = a.frames.length;
+    animSelFrame = ((animSelFrame + dir) % n + n) % n;
+    renderAnimPanel();
+  }
+
+  function animFramePreview(frame) {
+    if (isAssetRef(frame)) {
+      const src = costumeImage(frame);
+      if (src) return el('img', { class: 'anim-frame-img', src: src, alt: '' });
+      return el('span', { class: 'anim-frame-missing' }, '🖼');
+    }
+    return el('span', { class: 'anim-frame-emoji' }, String(frame || ''));
+  }
+
+  function renderAnimSelect(anim) {
+    const sel = $('anim-select');
+    if (!sel) return;
+    sel.innerHTML = '';
+    const list = animList();
+    if (!list.length) {
+      sel.disabled = true;
+      sel.appendChild(el('option', { value: '' }, 'No animations yet'));
+      return;
+    }
+    sel.disabled = false;
+    list.forEach(a => sel.appendChild(el('option', { value: a.id }, a.name)));
+    if (anim) sel.value = anim.id;
+  }
+
+  function renderAnimPanel() {
+    const panel = $('anim-panel');
+    if (!panel || !project) return;
+    const a = selectedAnim();
+    if (a) {
+      const n = Math.max(1, (a.frames || []).length);
+      animSelFrame = Math.max(0, Math.min(n - 1, animSelFrame));
+    } else animSelFrame = 0;
+    renderAnimSelect(a);
+    const fps = $('anim-fps'), loop = $('anim-loop');
+    if (fps) { fps.disabled = !a; fps.value = a ? String(a.fps || 8) : '8'; }
+    if (loop) { loop.disabled = !a; loop.checked = a ? a.loop !== false : true; }
+    const empty = $('anim-preview-empty');
+    if (empty) empty.hidden = !!a;
+    ['anim-rename', 'anim-delete', 'anim-addframe', 'anim-dupframe', 'anim-play', 'anim-prevframe', 'anim-nextframe'].forEach(id => {
+      const b = $(id);
+      if (b) b.disabled = !a;
+    });
+    const delFrame = $('anim-delframe');
+    if (delFrame) delFrame.disabled = !a || (a.frames || []).length <= 1;
+    const left = $('anim-left'), right = $('anim-right');
+    if (left) left.disabled = !a || animSelFrame <= 0;
+    if (right) right.disabled = !a || animSelFrame >= (a.frames.length - 1);
+    const strip = $('anim-frames');
+    if (strip) {
+      strip.innerHTML = '';
+      if (!a || !a.frames.length) {
+        strip.appendChild(el('div', { class: 'anim-frames-empty muted small' }, 'No frames yet — press “＋ Frame” to add one'));
+      } else {
+        a.frames.forEach((f, i) => {
+          strip.appendChild(el('button', {
+            class: 'anim-frame' + (i === animSelFrame ? ' active' : ''),
+            type: 'button', 'data-frame': String(i),
+            title: 'Frame ' + (i + 1) + ' — click to select, double-click to replace',
+            onclick: () => { stopAnimPlay(); animSelFrame = i; renderAnimPanel(); },
+            ondblclick: () => openFramePicker(i)
+          }, el('span', { class: 'anim-frame-num' }, String(i + 1)), animFramePreview(f)));
+        });
+      }
+    }
+    setAnimFrameLabel(a && a.frames.length ? ('Frame ' + (animSelFrame + 1) + ' of ' + a.frames.length) : 'No animation selected');
+    setAnimPlayLabel();
+    drawAnimPreview();
+  }
+
+  /** Shared wrapper for animation edits: undo snapshot, runtime reload, panel + palette refresh. */
+  function mutateAnim(fn, opts) {
+    if (!project) return;
+    opts = opts || {};
+    const before = snapshot();
+    if (!opts.keepPlaying) stopAnimPlay();
+    if (fn() === false) return;
+    commitEdit(before);
+    if (opts.runtime !== false) reloadRuntime();
+    renderPalette();
+    renderAnimPanel();
+  }
+
+  function newAnimation() {
+    if (!project) return;
+    const list = animList();
+    const used = new Set(list.map(a => String(a.name).toLowerCase()));
+    let n = list.length + 1;
+    while (used.has(('animation ' + n).toLowerCase())) n++;
+    const a = { id: uid('a'), name: 'Animation ' + n, fps: 8, loop: true, frames: ['😀', '😃', '😄'] };
+    const before = snapshot();
+    stopAnimPlay();
+    list.push(a);
+    animSelId = a.id;
+    animSelFrame = 0;
+    commitEdit(before);
+    reloadRuntime();
+    renderPalette();
+    renderAnimPanel();
+    toast('Animation “' + a.name + '” created — pick its frames below');
+  }
+
+  function renameAnimation() {
+    const a = selectedAnim();
+    if (!a) return;
+    const raw = prompt('Animation name:', a.name);
+    if (raw === null) return;
+    const name = raw.trim().slice(0, 30);
+    if (!name || name === a.name) return;
+    const before = snapshot();
+    stopAnimPlay();
+    a.name = name;
+    commitEdit(before);
+    renderPalette();
+    renderAnimPanel();
+    toast('Animation renamed to “' + name + '”');
+  }
+
+  function deleteAnimation() {
+    const a = selectedAnim();
+    if (!a) return;
+    const used = animUsedCount(a.id);
+    const msg = used
+      ? 'Delete animation “' + a.name + '”? ' + used + ' block' + (used === 1 ? '' : 's') + ' that use it will stop playing.'
+      : 'Delete animation “' + a.name + '”?';
+    if (!confirm(msg)) return;
+    const list = animList();
+    const before = snapshot();
+    stopAnimPlay();
+    list.splice(list.indexOf(a), 1);
+    animSelId = null;
+    animSelFrame = 0;
+    commitEdit(before);
+    reloadRuntime();
+    renderPalette();
+    renderAnimPanel();
+    toast('Animation deleted');
+  }
+
+  function onAnimSelectChange(e) {
+    animSelId = e.target.value;
+    animSelFrame = 0;
+    stopAnimPlay();
+    renderAnimPanel();
+  }
+
+  function onAnimFpsChange(e) {
+    const a = selectedAnim();
+    if (!a) return;
+    let v = Math.round(Number(e.target.value));
+    if (!isFinite(v)) v = a.fps || 8;
+    v = Math.max(1, Math.min(60, v));
+    e.target.value = String(v);
+    if (v === a.fps) return;
+    const before = snapshot();
+    a.fps = v;
+    if (animPlaying) animPlayStart = performance.now();
+    commitEdit(before);
+    reloadRuntime();
+    drawAnimPreview();
+  }
+
+  function onAnimLoopChange(e) {
+    const a = selectedAnim();
+    if (!a) return;
+    const val = !!e.target.checked;
+    if (val === (a.loop !== false)) return;
+    const before = snapshot();
+    a.loop = val;
+    if (animPlaying) animPlayStart = performance.now();
+    commitEdit(before);
+    reloadRuntime();
+    drawAnimPreview();
+  }
+
+  function addAnimFrame() {
+    const a = selectedAnim();
+    if (!a) return;
+    mutateAnim(() => {
+      const at = Math.min(a.frames.length, animSelFrame + 1);
+      a.frames.splice(at, 0, '⭐');
+      animSelFrame = at;
+    });
+  }
+
+  function duplicateAnimFrame() {
+    const a = selectedAnim();
+    if (!a || !a.frames.length) return;
+    mutateAnim(() => {
+      const at = Math.min(a.frames.length, animSelFrame + 1);
+      a.frames.splice(at, 0, a.frames[animSelFrame]);
+      animSelFrame = at;
+    });
+  }
+
+  function deleteAnimFrame() {
+    const a = selectedAnim();
+    if (!a) return;
+    if (a.frames.length <= 1) { toast('An animation needs at least one frame'); return; }
+    mutateAnim(() => {
+      a.frames.splice(animSelFrame, 1);
+      animSelFrame = Math.min(animSelFrame, a.frames.length - 1);
+    });
+  }
+
+  function moveAnimFrame(dir) {
+    const a = selectedAnim();
+    if (!a) return;
+    const j = animSelFrame + dir;
+    if (j < 0 || j >= a.frames.length) return;
+    mutateAnim(() => {
+      const tmp = a.frames[animSelFrame];
+      a.frames[animSelFrame] = a.frames[j];
+      a.frames[j] = tmp;
+      animSelFrame = j;
+    });
+  }
+
+  function pickAnimFrame(idx, value) {
+    const a = selectedAnim();
+    if (!a || !value) return;
+    mutateAnim(() => {
+      if (idx >= a.frames.length) a.frames.push(value);
+      else a.frames[idx] = value;
+      animSelFrame = Math.min(idx, a.frames.length - 1);
+    });
+  }
+
+  function openFramePicker(replaceIndex) {
+    const a = selectedAnim();
+    if (!a) return;
+    const idx = Math.max(0, Math.min(a.frames.length - 1, replaceIndex));
+    animSelFrame = idx;
+    highlightAnimFrame(idx);
+    setAnimFrameLabel('Frame ' + (idx + 1) + ' of ' + a.frames.length);
+    const grid = el('div', { class: 'emoji-grid' });
+    (global.EMOJI_COSTUMES || []).forEach(c => {
+      const b = el('button', { class: 'emoji-pick', type: 'button', title: c.n }, c.e);
+      b.addEventListener('click', () => { pickAnimFrame(idx, c.e); closeModal(); });
+      grid.appendChild(b);
+    });
+    const assets = projectAssets().filter(asset => asset && typeof asset.data === 'string' && asset.data.indexOf('data:image/') === 0);
+    const assetSection = el('div', null,
+      el('h3', null, '🖼 Painted images'),
+      assets.length
+        ? el('div', { class: 'anim-asset-grid' }, assets.map(asset => {
+            const b = el('button', { class: 'anim-asset-pick', type: 'button', title: asset.name || 'Painted image' },
+              el('img', { src: asset.data, alt: '' }),
+              el('span', null, String(asset.name || 'Image').slice(0, 16)));
+            b.addEventListener('click', () => { pickAnimFrame(idx, 'asset:' + asset.id); closeModal(); });
+            return b;
+          }))
+        : el('p', { class: 'muted small' }, 'Paint a costume or backdrop with 🎨 and it will show up here as a frame.')
+    );
+    const content = el('div', { class: 'anim-picker' },
+      el('h2', null, 'Choose frame ' + (idx + 1)),
+      el('p', { class: 'muted' }, 'Pick an emoji or a painted image for frame ' + (idx + 1) + ' of “' + a.name + '”.'),
+      grid,
+      assetSection,
+      el('div', { class: 'modal-actions' }, el('button', { class: 'btn ghost-dark', type: 'button', onclick: closeModal }, 'Cancel'))
+    );
+    openModal(content);
   }
 
   // ---- workspace editing events ------------------------------------------------
@@ -887,6 +1587,17 @@
       project.variables.push(v);
       return v.id;
     }
+    if (fdef.from === 'lists') {
+      let name = prompt('New list name:', 'my list');
+      if (name === null) return null;
+      name = (name.trim() || 'my list').slice(0, 30);
+      const base = name;
+      let n = 2;
+      while (project.lists.some(l => l.name.toLowerCase() === name.toLowerCase())) name = base + ' ' + (n++);
+      const l = { id: uid('l'), name: name, items: [] };
+      project.lists.push(l);
+      return l.id;
+    }
     if (fdef.from === 'messages') {
       let name = prompt('New message name:', 'message1');
       if (name === null) return null;
@@ -902,6 +1613,20 @@
 
   // ---- palette events ------------------------------------------------------------
   function onPaletteClick(e) {
+    if (codeMode === 'anim') return; // the palette belongs to the Blocks tab
+    if (e.target.closest('[data-action="new-list"]')) {
+      const name0 = prompt('New list name:', 'my list');
+      if (name0 === null) return;
+      pushUndo();
+      let name = (name0.trim() || 'my list').slice(0, 30);
+      const base = name;
+      let n = 2;
+      while (project.lists.some(l => l.name.toLowerCase() === name.toLowerCase())) name = base + ' ' + (n++);
+      project.lists.push({ id: uid('l'), name: name, items: [] });
+      renderPalette();
+      saveSoon();
+      return;
+    }
     const btn = e.target.closest('[data-action="new-variable"]');
     if (!btn) return;
     const name0 = prompt('New variable name:', 'my variable');
@@ -917,6 +1642,7 @@
   }
 
   function onPalettePointerDown(e) {
+    if (codeMode === 'anim') return; // the palette belongs to the Blocks tab
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (e.target.closest('button')) return;
     const item = e.target.closest('.palette-item');
@@ -1246,6 +1972,7 @@
 
   function selectSprite(id) {
     if (id === currentSpriteId) return;
+    if (!flushJs()) return; // apply pending JavaScript edits for the current sprite first
     currentSpriteId = id;
     editSnapshot = null;
     renderSprites();
@@ -1273,7 +2000,7 @@
   }
 
   function onSpriteListClick(e) {
-    if (e.target.closest('#btn-add-sprite')) { openSpritePicker(); return; }
+    if (e.target.closest('#btn-add-sprite')) { if (!flushJs()) return; openSpritePicker(); return; }
     const card = e.target.closest('.sprite-card');
     if (!card) return;
     const id = card.dataset.spriteId;
@@ -1282,6 +2009,7 @@
     const act = e.target.closest('[data-act]');
     if (act) {
       e.stopPropagation();
+      if (act.dataset.act !== 'paint' && !flushJs()) return;
       if (act.dataset.act === 'paint') {
         paintSpriteCostume(sp);
       } else if (act.dataset.act === 'duplicate') {
@@ -1318,6 +2046,7 @@
     if (name === null) return;
     const clean = name.trim().slice(0, 24);
     if (!clean || clean === sp.name) return;
+    if (!flushJs()) return;
     pushUndo();
     sp.name = clean;
     renderSprites(); renderWorkspace(); renderPalette();
@@ -1329,6 +2058,7 @@
     global.EMOJI_COSTUMES.forEach(c => {
       const b = el('button', { class: 'emoji-pick', type: 'button', title: c.n }, c.e);
       b.addEventListener('click', () => {
+        if (!flushJs()) return;
         pushUndo();
         const sp = {
           id: uid('s'), name: uniqueSpriteName(), x: 0, y: 0, direction: 90, size: 100,
@@ -1376,6 +2106,7 @@
   function bindStageControls() {
     $('btn-flag').addEventListener('click', () => {
       if (!rt) return;
+      if (!flushJs()) return; // apply pending JavaScript edits before running
       rt._audio(); // unlock audio inside the user gesture
       rt.greenFlag();
     });
@@ -1457,6 +2188,65 @@
       btn.classList.remove('signed-in');
       btn.title = 'Sign in or create an account';
     }
+    try { document.dispatchEvent(new CustomEvent('crash:session', { detail: s })); } catch (e) { /* old browser */ }
+    if (global.CrashAIWidget && typeof global.CrashAIWidget.refreshCredits === 'function') global.CrashAIWidget.refreshCredits();
+  }
+
+  // ---- AI builder <-> editor ----------------------------------------------------
+  /** Apply a project produced by the AI widget. Build = new project; tweak = same project, new blocks. */
+  function applyAIProject(raw, info) {
+    const kind = info && info.kind === 'tweak' ? 'tweak' : 'build';
+    const live = currentSession();
+    const prev = project;
+    const src = Object.assign({}, raw || {});
+    if (kind === 'tweak' && prev) {
+      src.id = prev.id;
+    } else {
+      saveNow(); // keep the current project safe before switching to the new one
+      src.id = uid('p');
+    }
+    const np = normalizeProject(src);
+    if (kind === 'tweak' && prev) {
+      // Keep the open project's identity so it stays the same project in My Projects and when published.
+      np.createdAt = prev.createdAt || np.createdAt;
+      np.updatedAt = Date.now();
+      np.owner = prev.owner || (live ? live.username : '');
+      np.author = prev.author || (live ? (live.displayName || live.username) : '');
+      np.publishedSlug = prev.publishedSlug || null;
+    } else {
+      np.createdAt = Date.now();
+      np.updatedAt = np.createdAt;
+      np.owner = live ? live.username : '';
+      np.author = live ? (live.displayName || live.username) : (np.author || '');
+      np.publishedSlug = null;
+    }
+    loadProject(np);
+    saveNow();
+    clearTimeout(remoteTimer);
+    pushProjectToAccount(true);
+    history.replaceState(null, '', location.pathname);
+    if (rt) {
+      try { rt._audio(); } catch (e) { /* audio needs a gesture on some browsers */ }
+      rt.greenFlag();
+    }
+    return project;
+  }
+
+  function initAIWidget() {
+    const widget = global.CrashAIWidget;
+    if (!widget || typeof widget.init !== 'function') return;
+    widget.init({
+      getProject: () => { flushJs(); return project; },
+      applyProject: (raw, info) => applyAIProject(raw, info),
+      requireSignIn: (reason) => {
+        openAuthModal({
+          mode: 'signin',
+          reason: reason || 'Sign in to use the AI builder — your daily AI credits are tied to your account.',
+          then: () => { if (typeof widget.open === 'function') widget.open(); }
+        });
+      },
+      toast: (msg) => toast(msg)
+    });
   }
 
   function onAccountClick() {
@@ -1573,15 +2363,16 @@
       toast('Signed out');
     });
 
-    const ownerBtn = owner ? el('button', { id: 'btn-owner-panel', class: 'btn ghost-dark', type: 'button' }, '👑 Owner panel') : null;
-    if (ownerBtn) ownerBtn.addEventListener('click', openOwnerPanel);
+    // The owner panel is a separate page on the Crash Engine server; it asks for
+    // the owner key and is not unlocked by simply signing in as this account.
+    const ownerBtn = owner ? el('a', { id: 'btn-owner-panel', class: 'btn ghost-dark', href: 'owner.html' }, '👑 Owner panel') : null;
     const content = el('div', { class: 'account-modal' },
       el('h2', null, owner ? '👑 Your owner account' : 'Your account'),
       profileEl,
       el('h3', null, 'Published games'),
       gamesEl,
       el('p', { class: 'muted small' }, 'Games you publish are public on the Community games page. Your projects saved locally in this browser stay on this device.'),
-      owner ? el('p', { class: 'muted small' }, 'As site owner you can manage every account and delete any game from the Owner panel.') : null,
+      owner ? el('p', { class: 'muted small' }, 'The Owner panel is a separate page run by the Crash Engine server. It asks for the owner key from server/keys.json and lets you manage every account, credits and published game.') : null,
       el('div', { class: 'modal-actions' }, ownerBtn, signOutBtn, closeBtn)
     );
     openModal(content);
@@ -1589,7 +2380,7 @@
     // Load the games owned by this account (public entries).
     (async () => {
       try {
-        const games = await global.Mantle.listGames();
+        const games = await global.CrashStore.listGames();
         const mine = games.filter(g => g.project.owner === session.username);
         gamesEl.innerHTML = '';
         if (!mine.length) {
@@ -1613,125 +2404,9 @@
     })();
   }
 
-  // ---- owner panel (site owner only) ----------------------------------------------
-  // Deletes run in this browser after checking the signed-in session. See README → Security notes:
-  // the app is static, so this is an admin convenience, not real server-side protection.
-  function openOwnerPanel() {
-    const session = currentSession();
-    if (!global.CrashAuth || !global.CrashAuth.isOwner(session)) {
-      toast('Only the site owner can open the Owner panel');
-      return;
-    }
-    const accountsEl = el('div', { class: 'owner-list', id: 'owner-accounts' }, el('div', { class: 'muted small' }, 'Loading accounts…'));
-    const gamesEl = el('div', { class: 'owner-list', id: 'owner-games' }, el('div', { class: 'muted small' }, 'Loading games…'));
-    const statusEl = el('div', { class: 'muted small owner-status', id: 'owner-status' });
-    const refreshBtn = el('button', { id: 'owner-refresh', class: 'btn ghost-dark small', type: 'button' }, '🔄 Refresh');
-    const closeBtn = el('button', { id: 'owner-close', class: 'btn primary', type: 'button', onclick: closeModal }, 'Done');
-
-    async function refresh() {
-      accountsEl.innerHTML = '';
-      gamesEl.innerHTML = '';
-      accountsEl.appendChild(el('div', { class: 'muted small' }, 'Loading accounts…'));
-      gamesEl.appendChild(el('div', { class: 'muted small' }, 'Loading games…'));
-      statusEl.textContent = '';
-      let accounts = [], games = [];
-      const [aRes, gRes] = await Promise.allSettled([global.CrashAuth.listAccounts(session), global.Mantle.listGames()]);
-      if (aRes.status === 'fulfilled') accounts = aRes.value;
-      else statusEl.textContent = 'Could not load accounts: ' + ((aRes.reason && aRes.reason.message) || 'network error');
-      if (gRes.status === 'fulfilled') games = gRes.value;
-      else statusEl.textContent = (statusEl.textContent ? statusEl.textContent + ' · ' : '') + 'Could not load games: ' + ((gRes.reason && gRes.reason.message) || 'network error');
-
-      accountsEl.innerHTML = '';
-      if (!accounts.length) {
-        accountsEl.appendChild(el('div', { class: 'muted small' }, aRes.status === 'fulfilled' ? 'No accounts found.' : 'Accounts unavailable right now.'));
-      }
-      accounts.forEach(a => {
-        const isOwnerAcc = a.role === 'owner';
-        const delBtn = el('button', {
-          class: 'btn ghost-dark small owner-del', type: 'button',
-          'data-owner-act': 'delete-account', 'data-username': a.username,
-          disabled: isOwnerAcc ? 'disabled' : null,
-          title: isOwnerAcc ? 'The owner account cannot be deleted' : 'Delete this account and everything it published'
-        }, '🗑 Delete account');
-        if (!isOwnerAcc) delBtn.addEventListener('click', () => deleteAccount(a));
-        accountsEl.appendChild(el('div', { class: 'owner-row' },
-          el('div', { class: 'owner-meta' },
-            el('div', { class: 'owner-name' }, a.displayName || a.username,
-              el('span', { class: 'role-badge' + (isOwnerAcc ? ' owner' : '') }, isOwnerAcc ? '👑 Owner' : 'Maker')),
-            el('div', { class: 'muted small' }, '@' + a.username + ' · ' + a.projectCount + ' saved project' + (a.projectCount === 1 ? '' : 's') + (a.createdAt ? ' · joined ' + formatDate(a.createdAt) : ''))
-          ),
-          delBtn
-        ));
-      });
-
-      gamesEl.innerHTML = '';
-      if (!games.length) {
-        gamesEl.appendChild(el('div', { class: 'muted small' }, gRes.status === 'fulfilled' ? 'No published games yet.' : 'Games unavailable right now.'));
-      }
-      games.forEach(g => {
-        const p = g.project;
-        const delBtn = el('button', {
-          class: 'btn ghost-dark small owner-del', type: 'button',
-          'data-owner-act': 'delete-game', 'data-slug': g.slug, title: 'Delete this published game'
-        }, '🗑 Delete game');
-        delBtn.addEventListener('click', () => deleteGame(g));
-        gamesEl.appendChild(el('div', { class: 'owner-row' },
-          el('div', { class: 'owner-meta' },
-            el('div', { class: 'owner-name' }, p.title || 'Untitled game'),
-            el('div', { class: 'muted small' }, 'by ' + (p.author || 'Anonymous') + (p.owner ? ' (@' + p.owner + ')' : '') + ' · /play.html?id=' + g.slug + ' · edited ' + formatDate(p.updatedAt))
-          ),
-          el('div', { class: 'owner-actions' },
-            el('button', { class: 'btn ghost-dark small', type: 'button', onclick: () => window.open(siteUrl('play.html?id=' + encodeURIComponent(g.slug)), '_blank') }, 'Open'),
-            delBtn
-          )
-        ));
-      });
-    }
-
-    async function deleteAccount(a) {
-      const label = (a.displayName || a.username) + ' (@' + a.username + ')';
-      if (!confirm('Delete account ' + label + '?\n\nThis permanently removes the account, its saved projects and every game it published. This cannot be undone.')) return;
-      statusEl.textContent = 'Deleting ' + label + '…';
-      try {
-        const res = await global.CrashAuth.ownerDeleteAccount(session, a.username);
-        toast('Deleted ' + label + ' — ' + res.games + ' game(s) and ' + res.projects + ' saved project(s) removed');
-      } catch (err) {
-        toast('Could not delete account: ' + ((err && err.message) || 'error'));
-      }
-      await refresh();
-    }
-
-    async function deleteGame(g) {
-      const title = g.project.title || 'Untitled game';
-      if (!confirm('Delete the published game "' + title + '"?\n\nIts public link /play.html?id=' + g.slug + ' will stop working. This cannot be undone.')) return;
-      statusEl.textContent = 'Deleting "' + title + '"…';
-      try {
-        await global.CrashAuth.ownerDeleteGame(session, g.slug);
-        toast('Deleted game "' + title + '"');
-      } catch (err) {
-        toast('Could not delete game: ' + ((err && err.message) || 'error'));
-      }
-      await refresh();
-    }
-
-    refreshBtn.addEventListener('click', refresh);
-    const content = el('div', { class: 'owner-modal' },
-      el('h2', null, '👑 Owner panel'),
-      el('p', { class: 'muted small' }, 'Signed in as @' + session.username + '. Delete accounts (with all their saved projects and games) or remove any published game. Changes are immediate and cannot be undone.'),
-      el('div', { class: 'owner-section-head' }, el('h3', null, 'Accounts'), refreshBtn),
-      accountsEl,
-      el('h3', null, 'Published games'),
-      gamesEl,
-      statusEl,
-      el('p', { class: 'muted small' }, 'Owner tools run in the browser and rely on the signed-in session — this is a static site without a real server. Be careful with Delete.'),
-      el('div', { class: 'modal-actions' }, closeBtn)
-    );
-    openModal(content);
-    refresh();
-  }
-
   // ---- publish modal -----------------------------------------------------------
   function openPublishModal() {
+    if (!flushJs()) return;
     const session = currentSession();
     if (!session) {
       openAuthModal({ then: openPublishModal, reason: 'Create an account or sign in to publish your game.' });
@@ -1754,7 +2429,7 @@
     cancelBtn.addEventListener('click', closeModal);
 
     // ---- game logo (emoji, pixel icon or a tiny picture painted in the Painter) ----
-    let logo = (global.Mantle && typeof global.Mantle.cleanLogo === 'function') ? global.Mantle.cleanLogo(project.logo || '') : (project.logo || '');
+    let logo = (global.CrashStore && typeof global.CrashStore.cleanLogo === 'function') ? global.CrashStore.cleanLogo(project.logo || '') : (project.logo || '');
     const logoPreview = el('div', { class: 'pub-logo-preview', id: 'pub-logo-preview', 'aria-label': 'Game logo preview' });
     const logoHint = el('div', { class: 'muted small', id: 'pub-logo-hint' });
     function renderLogo() {
@@ -1771,7 +2446,7 @@
       }
     }
     function setLogo(v) {
-      const clean = (global.Mantle && typeof global.Mantle.cleanLogo === 'function') ? global.Mantle.cleanLogo(v || '') : (v || '');
+      const clean = (global.CrashStore && typeof global.CrashStore.cleanLogo === 'function') ? global.CrashStore.cleanLogo(v || '') : (v || '');
       if (clean === logo) return;
       logo = clean;
       project.logo = logo;
@@ -1820,7 +2495,7 @@
       headingEl.textContent = canUpdate ? 'Update your game' : 'Publish your game';
       leadEl.textContent = canUpdate
         ? 'Your changes will replace the live version. The link stays the same.'
-        : 'Your game is saved to MantleDB and gets a public link anyone can play or remix.';
+        : 'Your game is saved to your Crash Engine account and gets a public link anyone can play or remix.';
       if (belongsToOther && !canUpdate) {
         noteEl.hidden = false;
         noteEl.textContent = 'This project was originally published by @' + project.owner + '. Publishing it now creates your own separate copy — the original stays untouched.';
@@ -1879,9 +2554,9 @@
       goBtn.disabled = true;
       goBtn.textContent = 'Publishing…';
       statusEl.className = 'pub-status';
-      statusEl.textContent = 'Uploading to MantleDB…';
+      statusEl.textContent = 'Publishing…';
       try {
-        const res = await global.Mantle.publishGame(payload, { updateOnly: canUpdate });
+        const res = await global.CrashStore.publishGame(payload, { updateOnly: canUpdate });
         project.publishedSlug = res.slug;
         project.owner = sessionNow.username;
         project.author = payload.author;
@@ -1902,7 +2577,7 @@
         if (err && err.needsKey) {
           statusEl.textContent = 'This site\'s storage namespace is claimed, so publishing from the browser is turned off. Ask the site owner.';
         } else if (err && err.status === 429) {
-          statusEl.textContent = 'MantleDB is rate-limiting requests right now (too many in 24h). Try again later.';
+          statusEl.textContent = 'The game store is busy right now (too many requests). Try again in a minute.';
         } else if (err && err.tooBig) {
           statusEl.textContent = err.message;
         } else {
@@ -1946,6 +2621,7 @@
   }
 
   function openProjectsModal() {
+    if (!flushJs()) return;
     saveNow();
     const idx = readIndex().filter(x => x.id !== project.id);
     const listEl = el('div', { class: 'projects-list' });
@@ -2003,7 +2679,7 @@
     const exportBtn = el('button', { class: 'btn ghost-dark small', type: 'button' }, 'Export this project');
     exportBtn.addEventListener('click', () => {
       const blob = new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' });
-      const a = el('a', { href: URL.createObjectURL(blob), download: global.Mantle.slugify(project.title) + '.crash.json' });
+      const a = el('a', { href: URL.createObjectURL(blob), download: global.CrashStore.slugify(project.title) + '.crash.json' });
       document.body.appendChild(a);
       a.click();
       setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
@@ -2105,20 +2781,30 @@
           el('h3', null, '🕹️ Arcade physics'),
           el('p', null, 'Every sprite falls under gravity by default — set gravity to 0 for top-down or Scratch-style games. Use jump (works when on ground), set/change velocity, set ground level, lives, out of lives?, shake screen, flash screen, “when touching [sprite/edge/mouse]”, and clones (create clone of myself / when I start as a clone / delete this clone).'),
           el('h3', null, '🛠️ Maker blocks (easy → pro)'),
-          el('p', null, 'Extra blocks sorted into 🟢 Easy (ease glide, wait until key pressed, chance %, uppercase, lowercase, clamp, point towards, is between), 🟡 Medium (round to, replace text, save/value in slot, math functions) and 🔴 Pro (regex match, lerp, bitwise operations, random id).'),
+          el('p', null, 'Extra blocks sorted into 🟢 Easy (ease glide, wait until key pressed, chance %, uppercase, lowercase, clamp, point towards, is between, min, max), 🟡 Medium (random decimal, round to, trim, substring, starts with, ends with, index of text, replace text, save/value in slot, math functions) and 🔴 Pro (regex match, lerp, bitwise operations, random id).'),
+          el('h3', null, '📋 Lists, text, sound, pen & effects'),
+          el('p', null, 'The 📋 Lists category holds real lists: add, delete, insert, replace item, clear, item, length, contains and index of. Make your own with “＋ Make a List”. The 🔤 Text category shows big readable text on the stage (“show text … at x y”, “show text … for … seconds”, “clear all stage text”) and adds easy text helpers: repeat text, reverse text, capitalize text, count, number from text and word of text. Sound got 🎵 play note and set volume, Looks got “go to front/back layer”, Pen got stamp, Arcade got bounce off edges, and Events got “when backdrop switches to”.'),
+          el('h3', null, '🎬 Animation tab (MakeCode-Arcade style)'),
+          el('p', null, 'Open the 🎬 Animation tab at the top of the code area to make frame-by-frame animations: press ＋ New, then click or double-click a frame to pick an emoji (or a painted image from your project), add, duplicate, delete and reorder frames, set the speed in fps and whether it loops, and press ▶ Play to preview it. Switch back to 🧩 Blocks and use the 🎞️ Animation blocks: “play animation [name] [as set / loop / once]” on a sprite, “stop animation”, and the “when animation finishes” hat (perfect for coins, hits or explosions).'),
+          el('h3', null, '⌨️ JavaScript view (MakeCode-Arcade style)'),
+          el('p', null, 'Switch the workspace between Blocks and JavaScript at the top of the code area. The JavaScript tab shows the selected sprite\'s blocks as real code — edit it, then press “Apply to Blocks” (or Ctrl+Enter) and it becomes blocks again. Events look like whenFlagClicked(() => { … }), whenKeyPressed("space", () => { … }), whenIReceive("go", …), whenBackdropSwitches("night", …); statements like moveSteps(10), say("Hi"), score = 0, score += 1, if/else, while, repeat(3, () => { … }), forever(() => { … }), waitUntil(() => …) and listAdd("items", value) work as you expect. Comments // and /* */ are allowed. Variables, lists and messages you use are created automatically, and mistakes are reported with the exact line.'),
+          el('h3', null, '✨ AI builder'),
+          el('p', null, 'Click ✨ AI (or the ⚡ credits chip) to open the floating AI builder. It always sees the game open in the editor — its blocks, sprites, variables, lists, text and animations — so just describe what should change (“add 5 lives”, “make a walk animation”, “show the score as big text”) and it updates your game into real, editable blocks. New projects start from an empty template, so describing a whole game there builds it too. The widget shows a live preview and the updated code, and you can drag it anywhere, drag its bottom-right corner to resize it, or press ⤡ in its header for a tiny dialog. Each update uses 1 of your daily credits (failed attempts cost nothing), and your credits refill to the daily amount every day.'),
           el('h3', null, 'Publishing'),
-          el('p', null, 'Publishing needs a free Crash Engine account: create one with your name, a username and a password. Your games show your name as the author, and only you can update them from your account. Pick an emoji, pixel icon or paint a 🎨 64×64 game logo in the publish dialog — it appears on the Community games page and the play page. Publish stores the game on MantleDB and gives you a link + embed code.'),
+          el('p', null, 'Publishing needs a free Crash Engine account: create one with your name, a username and a password. Your games show your name as the author, and only you can update them from your account. Pick an emoji, pixel icon or paint a 🎨 64×64 game logo in the publish dialog — it appears on the Community games page and the play page. Publish saves the game with your Crash Engine account and gives you a link + embed code.'),
           el('h3', null, 'Saving'),
-          el('p', null, 'Every change is saved in this browser automatically. When you are signed in, each save is also copied to your account on MantleDB, so your projects follow you to other devices — open them any time from “My projects”.')
+          el('p', null, 'Every change is saved in this browser automatically. When you are signed in, each save is also copied to your Crash Engine account, so your projects follow you to other devices — open them any time from “My projects”.')
         ),
         el('div', null,
           el('h3', null, 'Shortcuts'),
           shortcut('Ctrl/⌘ + Z', 'Undo'),
           shortcut('Ctrl/⌘ + Y', 'Redo'),
           shortcut('Ctrl/⌘ + S', 'Save now (browser + account)'),
+          shortcut('Ctrl/⌘ + Enter', 'JavaScript tab: Apply to Blocks'),
+          shortcut('Tab', 'JavaScript tab: insert 2 spaces'),
           shortcut('Esc', 'Close dialog / exit fullscreen'),
           el('h3', null, 'Extras beyond Scratch'),
-          el('p', null, 'Undo & redo for blocks, remix any published game in one click, 300+ built-in costumes/backdrops plus the Painter and Asset Store, Arcade physics and clones, Maker blocks, a game logo at publish, the Pen category, instant publishing with embed links, and save-as-copy when you publish a remix.')
+          el('p', null, 'Undo & redo for blocks, a two-way JavaScript view and a frame-by-frame Animation tab like MakeCode Arcade, stage text + text helpers, lists, notes and volume, remix any published game in one click, 300+ built-in costumes/backdrops plus the Painter and Asset Store, Arcade physics and clones, Maker blocks, a game logo at publish, the Pen category, instant publishing with embed links, and save-as-copy when you publish a remix.')
         )
       ),
       el('div', { class: 'modal-actions' }, el('button', { class: 'btn primary', type: 'button', onclick: closeModal }, 'Got it'))
@@ -2133,8 +2819,10 @@
     $('proj-title').value = project.title || '';
     renderBackdropSelect();
     renderCats();
+    updateCodeModeUI();
     renderPalette();
     renderWorkspace();
+    renderAnimPanel();
     renderSprites();
     if (rt) rt.render();
     updateUndoButtons();
@@ -2147,6 +2835,11 @@
     redoStack.length = 0;
     editSnapshot = null;
     titleSnapshot = null;
+    jsDirty = false;
+    jsErrorLine = 0;
+    animSelId = null;
+    animSelFrame = 0;
+    stopAnimPlay();
     if (rt) rt.load(project);
     renderAll();
   }
@@ -2188,6 +2881,7 @@
     $('btn-undo').addEventListener('click', undo);
     $('btn-redo').addEventListener('click', redo);
     $('btn-save').addEventListener('click', async () => {
+      if (!flushJs()) { toast('Fix the JavaScript error first — then save'); return; }
       saveNow();
       const s = currentSession();
       if (!s) { toast('Saved in this browser'); return; }
@@ -2200,6 +2894,7 @@
     $('btn-publish').addEventListener('click', openPublishModal);
     $('btn-open').addEventListener('click', openProjectsModal);
     $('btn-new').addEventListener('click', () => {
+      if (!flushJs()) return;
       if (!confirm('Start a new project? Your current project is saved in My Projects.')) return;
       saveNow();
       loadProject(starterProject());
@@ -2207,6 +2902,14 @@
       toast('New project created');
       history.replaceState(null, '', location.pathname);
     });
+    const openBuilder = () => {
+      if (global.CrashAIWidget && typeof global.CrashAIWidget.open === 'function') global.CrashAIWidget.open();
+      else toast('The AI builder did not load — refresh the page');
+    };
+    const btnAI = $('btn-ai');
+    if (btnAI) btnAI.addEventListener('click', openBuilder);
+    const btnCredits = $('ai-credits');
+    if (btnCredits) btnCredits.addEventListener('click', openBuilder);
 
     const titleInput = $('proj-title');
     titleInput.addEventListener('focus', () => { titleSnapshot = snapshot(); });
@@ -2235,6 +2938,42 @@
     ws.addEventListener('focusout', onWorkspaceFocusOut);
     ws.addEventListener('input', onWorkspaceInput);
     ws.addEventListener('change', onWorkspaceChange);
+
+    // Blocks | JavaScript tabs and the JavaScript editor
+    const tabBlocks = $('tab-blocks'), tabJs = $('tab-js'), tabAnim = $('tab-anim');
+    if (tabBlocks) tabBlocks.addEventListener('click', () => setCodeMode('blocks'));
+    if (tabJs) tabJs.addEventListener('click', () => setCodeMode('js'));
+    if (tabAnim) tabAnim.addEventListener('click', () => setCodeMode('anim'));
+
+    // Animation tab controls
+    const on = (id, ev, fn) => { const node = $(id); if (node) node.addEventListener(ev, fn); };
+    on('anim-select', 'change', onAnimSelectChange);
+    on('anim-new', 'click', newAnimation);
+    on('anim-rename', 'click', renameAnimation);
+    on('anim-delete', 'click', deleteAnimation);
+    on('anim-fps', 'change', onAnimFpsChange);
+    on('anim-loop', 'change', onAnimLoopChange);
+    on('anim-play', 'click', toggleAnimPlay);
+    on('anim-prevframe', 'click', () => stepAnimFrame(-1));
+    on('anim-nextframe', 'click', () => stepAnimFrame(1));
+    on('anim-addframe', 'click', addAnimFrame);
+    on('anim-dupframe', 'click', duplicateAnimFrame);
+    on('anim-delframe', 'click', deleteAnimFrame);
+    on('anim-left', 'click', () => moveAnimFrame(-1));
+    on('anim-right', 'click', () => moveAnimFrame(1));
+    const jsCopyBtn = $('btn-js-copy'), jsApplyBtn = $('btn-js-apply'), jsTa = $('js-code');
+    if (jsCopyBtn) jsCopyBtn.addEventListener('click', copyJs);
+    if (jsApplyBtn) jsApplyBtn.addEventListener('click', () => applyJs());
+    if (jsTa) {
+      jsTa.addEventListener('input', onJsInput);
+      jsTa.addEventListener('keydown', onJsKeyDown);
+      jsTa.addEventListener('scroll', () => {
+        const gutter = $('js-gutter');
+        if (gutter) gutter.scrollTop = jsTa.scrollTop;
+        updateJsErrorLine();
+      });
+    }
+
     // Keep native touch scrolling available on empty workspace, block it only on blocks (handled in JS).
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
@@ -2260,6 +2999,7 @@
       }
       if (mod && e.key.toLowerCase() === 's') {
         e.preventDefault();
+        if (!flushJs()) { toast('Fix the JavaScript error first — then save'); return; }
         saveNow();
         toast(currentSession() ? 'Saved in this browser — syncing to your account…' : 'Saved in this browser');
         return;
@@ -2274,14 +3014,18 @@
       }
     });
 
-    window.addEventListener('beforeunload', () => { if (project) saveNow(); });
+    window.addEventListener('beforeunload', () => {
+      if (codeMode === 'js' && jsDirty) { try { applyJs({ silent: true }); } catch (e) { /* never block unload */ } }
+      if (project) saveNow();
+    });
   }
 
   function init() {
     rt = new global.CrashRuntime({ sprites: [], variables: [], stage: { backdrop: 'sky' } }, $('stage'));
     bindEvents();
     updateAccountUI();
-    // Make sure the built-in owner account exists on MantleDB (idempotent; safe if offline).
+    initAIWidget();
+    // Make sure the built-in owner account exists (idempotent; safe if offline).
     try {
       if (global.CrashAuth && typeof global.CrashAuth.ensureOwnerAccount === 'function') global.CrashAuth.ensureOwnerAccount();
     } catch (e) { /* never block the editor on this */ }
