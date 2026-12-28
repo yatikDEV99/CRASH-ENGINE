@@ -78,10 +78,11 @@ Useful checks: `railway status --json`, `railway deployment list --json`, `railw
 
 ### 2. Static mode — GitHub Pages / any static host
 
-Upload every file **except** `server/`, `.gitignore` and `.nojekyll` (keep `.nojekyll` actually if you use GitHub Pages). Accounts, project sync, publishing, the Painter, Asset Store and starter games work exactly as before (the browser talks to the shared JSON store directly). The AI widget and the owner panel need the server, so in static mode:
+Upload every file **except** `server/`, `.gitignore` and `.nojekyll` (keep `.nojekyll` actually if you use GitHub Pages). Accounts, project sync, publishing, the Painter, Asset Store, starter games and the **AI builder** all work (the browser talks to the shared JSON store directly, and on `*.github.io` pages the AI widget calls the hosted Crash Engine API listed on the `corsOrigins` allow-list — see below). The owner panel (`owner.html`) still needs the server, so in static mode it cannot sign in.
 
-* the credits chip shows `⚡ offline` and the AI widget explains that the server is not connected;
-* `owner.html` cannot sign in.
+* AI from a static page: `js/ai-config.js` automatically points `apiBase` at `https://crash-engine-production.up.railway.app/api` when the page is served from `*.github.io` (override with `localStorage.setItem('crash.aiApiBase', '...')`). The server sends CORS headers only to origins in `corsOrigins` (default `https://yatikdev99.github.io,https://*.github.io`).
+* Sign in (or sign up) once on the static site: the account lives in the shared store and the browser also receives a server session token, which is what the AI builder spends credits against. If you were already signed in before the site was switched to the hosted API, sign out and in again once.
+* Nothing else changes: if the hosted API is unreachable the credits chip shows `⚡ offline` and the rest of the editor keeps working.
 
 If you host the server yourself, put the same files behind `node server/server.js` and share that address instead.
 
@@ -295,7 +296,8 @@ railway.toml             Railway build + deploy + health check config
 Copy everything except `server/` (and `.gitignore`) into your repository and enable Pages. Notes:
 
 * In static mode the browser reaches the shared JSON store directly (its address is decoded from an encoded string in `js/config.js`); the store namespace is public and unauthenticated, so accounts/publishing are convenience-level only.
-* AI generation and the owner panel are unavailable in static mode.
+* AI generation works from the static site too: `js/ai-config.js` points `apiBase` at the hosted API on `*.github.io` and the server allows those origins via `corsOrigins` (`CRASH_CORS_ORIGINS`, default `https://yatikdev99.github.io,https://*.github.io`). Keys never reach the browser.
+* The owner panel (`owner.html`) is still unavailable in static mode.
 * If you later host `node server/server.js` somewhere, the same files work unchanged because every page uses relative URLs and `/api`.
 
 ---
@@ -314,7 +316,8 @@ Copy everything except `server/` (and `.gitignore`) into your repository and ena
 
 **Static mode (no server):**
 
-* There is no secret in the shipped files, but there is also no server-side enforcement: no AI, no owner panel, and the store is writable by anyone who knows the namespace. Treat accounts as convenience features.
+* There is no secret in the shipped files, and the store is writable by anyone who knows the namespace. Treat accounts as convenience features.
+* On `*.github.io` the AI widget calls the hosted API with the user's server session token (CORS allow-list on the server). The AI key still never reaches the browser; credits, cooldown and caps stay server-enforced.
 
 **Always:** never commit `server/keys.json` or `server/data/`, and never upload `server/` to a static host.
 
