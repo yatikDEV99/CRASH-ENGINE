@@ -41,6 +41,7 @@
     motion_gotoxy: 'goToXY', motion_glideto: 'glideTo', motion_changex: 'changeXBy', motion_setx: 'setXTo',
     motion_changey: 'changeYBy', motion_sety: 'setYTo', motion_pointindirection: 'pointInDirection',
     motion_ifonedgebounce: 'ifOnEdgeBounce', motion_xposition: 'xPosition', motion_yposition: 'yPosition', motion_direction: 'direction',
+    motion_pointtowardsxy: 'pointTowardsXY',
     // Looks
     looks_say: 'say', looks_sayfor: 'sayFor', looks_think: 'think', looks_thinkfor: 'thinkFor',
     looks_switchcostume: 'switchCostume', looks_nextcostume: 'nextCostume', looks_switchbackdrop: 'switchBackdrop',
@@ -49,6 +50,7 @@
     looks_cleareffects: 'clearEffects', looks_front: 'goToFrontLayer', looks_back: 'goToBackLayer',
     looks_goforward: 'goForwardLayers', looks_gobackward: 'goBackwardLayers',
     looks_costumenumber: 'costumeNumber', looks_costumename: 'costumeName', looks_backdropnumber: 'backdropNumber', looks_backdropname: 'backdropName',
+    looks_size: 'size',
     // Sound
     sound_play: 'startSound', sound_stopallsounds: 'stopAllSounds', sound_playnote: 'playNote', sound_setvolume: 'setVolume',
     sound_changevolume: 'changeVolumeBy', sound_volume: 'volume',
@@ -58,12 +60,14 @@
     events_whenbackdropswitch: 'whenBackdropSwitches',
     // Control
     control_wait: 'wait', control_repeat: 'repeat', control_forever: 'forever', control_warp: 'runWithoutScreenRefresh', control_if: 'if', control_if_else: 'if',
+    control_setfps: 'setStageSpeed', control_freeze: 'freezeEverything', control_frozen: 'frozen', control_clone_limit: 'setCloneLimit',
     control_wait_until: 'waitUntil', control_repeat_until: 'repeatUntil', control_stop: 'stop',
     control_when_clone: 'whenStartAsClone', control_create_clone: 'createClone', control_delete_clone: 'deleteThisClone',
     // Sensing
     sensing_touching: 'touching', sensing_distanceto: 'distanceTo', sensing_keypressed: 'keyPressed',
     sensing_mousedown: 'mouseDown', sensing_mousex: 'mouseX', sensing_mousey: 'mouseY', sensing_timer: 'timer', sensing_resettimer: 'resetTimer',
     sensing_ask: 'ask', sensing_answer: 'answer', sensing_current: 'currentTime', sensing_fps: 'framesPerSecond', sensing_frametime: 'frameTimeMs',
+    sensing_clonecount: 'cloneCount',
     // Operators
     operator_add: '+', operator_subtract: '-', operator_multiply: '*', operator_divide: '/', operator_mod: '%',
     operator_round: 'round', operator_random: 'pickRandom', operator_lt: '<', operator_gt: '>', operator_equals: '==',
@@ -75,9 +79,11 @@
     // Lists
     lists_append: 'listAdd', lists_delete: 'listDelete', lists_insert: 'listInsert', lists_setitem: 'listSetItem',
     lists_clearall: 'listClear', lists_item: 'listItem', lists_len: 'listLength', lists_has: 'listContains', lists_index: 'listIndexOf',
+    lists_join: 'joinList', lists_last: 'listLast', lists_sum: 'listSum', lists_sort: 'sortList', lists_reverse: 'reverseList',
     lists_show: 'showList', lists_hide: 'hideList',
     // Pen
     pen_clear: 'eraseAll', pen_down: 'penDown', pen_up: 'penUp', pen_setcolor: 'setPenColor', pen_setpenhex: 'setPenColorValue',
+    pen_setcolorrgb: 'setPenColorRGB', pen_changehue: 'changePenHueBy',
     pen_setsize: 'setPenSize', pen_changepensize: 'changePenSizeBy', pen_settransparency: 'setPenTransparency',
     pen_changetransparency: 'changePenTransparencyBy', pen_stamp: 'stamp',
     // Arcade

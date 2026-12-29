@@ -1,9 +1,9 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Editor — Crash Engine</title>
+  <title>Editor � Crash Engine</title>
   <meta name="description" content="Crash Engine editor: snap blocks, run your game and publish it in one click.">
   <link rel="icon" type="image/png" href="assets/logo-64.png">
   <link rel="stylesheet" href="css/style.css?v=4">
@@ -17,13 +17,13 @@
     </a>
     <input id="proj-title" class="title-input" maxlength="60" placeholder="Project title" aria-label="Project title" autocomplete="off">
     <div class="topbar-actions">
-      <button id="btn-undo" class="iconbtn" type="button" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
-      <button id="btn-redo" class="iconbtn" type="button" title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
+      <button id="btn-undo" class="iconbtn" type="button" title="Undo (Ctrl+Z)" aria-label="Undo">?</button>
+      <button id="btn-redo" class="iconbtn" type="button" title="Redo (Ctrl+Y)" aria-label="Redo">?</button>
       <button id="btn-new" class="btn top ghost" type="button">New</button>
-      <button id="btn-ai" class="btn top ghost ai-top" type="button" title="AI builder — describe any game and it builds real blocks">✨ AI</button>
-      <button id="ai-credits" class="credits-chip" type="button" title="AI credits — click to open the AI builder" aria-label="AI credits">⚡ …</button>
+      <button id="btn-ai" class="btn top ghost ai-top" type="button" title="AI builder � describe any game and it builds real blocks">? AI</button>
+      <button id="ai-credits" class="credits-chip" type="button" title="AI credits � click to open the AI builder" aria-label="AI credits">? �</button>
       <button id="btn-open" class="btn top ghost" type="button">My Projects</button>
-      <button id="btn-save" class="btn top ghost" type="button" title="Save now — in this browser and in your account (Ctrl+S)">Save</button>
+      <button id="btn-save" class="btn top ghost" type="button" title="Save now � in this browser and in your account (Ctrl+S)">Save</button>
       <button id="btn-help" class="btn top ghost" type="button" title="Quick help">?</button>
       <button id="btn-account" class="account-btn" type="button" title="Your Crash Engine account">Sign in</button>
       <button id="btn-publish" class="btn top primary" type="button">Publish</button>
@@ -38,9 +38,9 @@
 
     <section class="workspace-wrap" aria-label="Code workspace">
       <div class="ws-tabs" role="tablist" aria-label="Code view">
-        <button id="tab-blocks" class="ws-tab active" type="button" role="tab" aria-selected="true" title="Build with blocks">🧩 Blocks</button>
-        <button id="tab-js" class="ws-tab" type="button" role="tab" aria-selected="false" title="Edit this sprite's code as JavaScript (MakeCode-Arcade style)">⌨️ JavaScript</button>
-        <button id="tab-anim" class="ws-tab" type="button" role="tab" aria-selected="false" title="Make frame-by-frame animations for your sprites (MakeCode-Arcade style)">🎬 Animation</button>
+        <button id="tab-blocks" class="ws-tab active" type="button" role="tab" aria-selected="true" title="Build with blocks">?? Blocks</button>
+        <button id="tab-js" class="ws-tab" type="button" role="tab" aria-selected="false" title="Edit this sprite's code as JavaScript (MakeCode-Arcade style)">?? JavaScript</button>
+        <button id="tab-anim" class="ws-tab" type="button" role="tab" aria-selected="false" title="Make frame-by-frame animations for your sprites (MakeCode-Arcade style)">?? Animation</button>
         <span id="js-hint" class="ws-hint" aria-hidden="true"></span>
         <div class="ws-tab-actions">
           <button id="btn-js-copy" class="btn ghost-dark small" type="button" title="Copy the JavaScript" hidden>Copy</button>
@@ -57,7 +57,7 @@
           <div class="js-code-wrap">
             <div id="js-errorline" class="js-errorline" hidden></div>
             <textarea id="js-code" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" wrap="off" aria-label="JavaScript code for the selected sprite"
-              placeholder="// JavaScript for the selected sprite, e.g.&#10;// whenFlagClicked(() => {&#10;//   forever(() => {&#10;//     moveSteps(10);&#10;//     if (onEdge) bounceOffEdges();&#10;//   });&#10;// });&#10;//&#10;// Press “Apply to Blocks” (Ctrl+Enter) to turn it into real blocks."></textarea>
+              placeholder="// JavaScript for the selected sprite, e.g.&#10;// whenFlagClicked(() => {&#10;//   forever(() => {&#10;//     moveSteps(10);&#10;//     if (onEdge) bounceOffEdges();&#10;//   });&#10;// });&#10;//&#10;// Press �Apply to Blocks� (Ctrl+Enter) to turn it into real blocks."></textarea>
           </div>
         </div>
         <div id="js-status" class="js-status" role="status" hidden></div>
@@ -67,14 +67,14 @@
           <label class="anim-pick-wrap">Animation
             <select id="anim-select" aria-label="Choose animation"></select>
           </label>
-          <button id="anim-new" class="btn primary small anim-new" type="button" title="Create a new animation">＋ New</button>
-          <button id="anim-rename" class="btn ghost-dark small" type="button" title="Rename this animation">✎ Rename</button>
-          <button id="anim-delete" class="btn ghost-dark small danger" type="button" title="Delete this animation">🗑 Delete</button>
+          <button id="anim-new" class="btn primary small anim-new" type="button" title="Create a new animation">+ New</button>
+          <button id="anim-rename" class="btn ghost-dark small" type="button" title="Rename this animation">? Rename</button>
+          <button id="anim-delete" class="btn ghost-dark small danger" type="button" title="Delete this animation">?? Delete</button>
         </div>
         <div class="anim-stage-row">
           <div class="anim-preview-wrap">
             <canvas id="anim-preview" width="260" height="200" aria-label="Animation preview"></canvas>
-            <div id="anim-preview-empty" class="anim-preview-empty" hidden>No animations yet — press ＋ New to make one</div>
+            <div id="anim-preview-empty" class="anim-preview-empty" hidden>No animations yet � press + New to make one</div>
           </div>
           <div class="anim-settings">
             <label class="anim-field">Speed
@@ -82,22 +82,22 @@
             </label>
             <label class="anim-check"><input id="anim-loop" type="checkbox" checked> Loop forever</label>
             <div class="anim-playback">
-              <button id="anim-prevframe" class="anim-iconbtn" type="button" title="Previous frame" aria-label="Previous frame">◀</button>
-              <button id="anim-play" class="btn primary small" type="button" title="Play or pause the preview">▶ Play</button>
-              <button id="anim-nextframe" class="anim-iconbtn" type="button" title="Next frame" aria-label="Next frame">▶</button>
+              <button id="anim-prevframe" class="anim-iconbtn" type="button" title="Previous frame" aria-label="Previous frame">?</button>
+              <button id="anim-play" class="btn primary small" type="button" title="Play or pause the preview">? Play</button>
+              <button id="anim-nextframe" class="anim-iconbtn" type="button" title="Next frame" aria-label="Next frame">?</button>
             </div>
             <div id="anim-frame-label" class="anim-frame-label muted small">No animation selected</div>
-            <p class="anim-tip muted small">Each frame is an emoji or a painted image. Use the 🎞️ Animation blocks (<b>play animation</b>, <b>stop animation</b>, <b>when animation finishes</b>) to play it on a sprite.</p>
+            <p class="anim-tip muted small">Each frame is an emoji or a painted image. Use the ??? Animation blocks (<b>play animation</b>, <b>stop animation</b>, <b>when animation finishes</b>) to play it on a sprite.</p>
           </div>
         </div>
         <div class="anim-frames-head">
           <span>Frames <span class="muted small">(click to select, double-click to replace)</span></span>
           <div class="anim-frame-tools">
-            <button id="anim-addframe" class="btn ghost-dark small" type="button" title="Add a frame after the selected one">＋ Frame</button>
-            <button id="anim-dupframe" class="btn ghost-dark small" type="button" title="Duplicate the selected frame">⧉ Duplicate</button>
-            <button id="anim-delframe" class="btn ghost-dark small" type="button" title="Delete the selected frame">✕ Delete frame</button>
-            <button id="anim-left" class="anim-iconbtn" type="button" title="Move the frame left" aria-label="Move frame left">←</button>
-            <button id="anim-right" class="anim-iconbtn" type="button" title="Move the frame right" aria-label="Move frame right">→</button>
+            <button id="anim-addframe" class="btn ghost-dark small" type="button" title="Add a frame after the selected one">+ Frame</button>
+            <button id="anim-dupframe" class="btn ghost-dark small" type="button" title="Duplicate the selected frame">? Duplicate</button>
+            <button id="anim-delframe" class="btn ghost-dark small" type="button" title="Delete the selected frame">? Delete frame</button>
+            <button id="anim-left" class="anim-iconbtn" type="button" title="Move the frame left" aria-label="Move frame left">?</button>
+            <button id="anim-right" class="anim-iconbtn" type="button" title="Move the frame right" aria-label="Move frame right">?</button>
           </div>
         </div>
         <div id="anim-frames" class="anim-frames" aria-label="Animation frames"></div>
@@ -108,22 +108,22 @@
       <div class="stage-card">
         <div class="stage-top">
           <div class="stage-run">
-            <button id="btn-flag" class="run-btn flag" type="button" title="Run (green flag)">🏁</button>
-            <button id="btn-stop" class="run-btn stop" type="button" title="Stop">⏹</button>
+            <button id="btn-flag" class="run-btn flag" type="button" title="Run (green flag)">??</button>
+            <button id="btn-stop" class="run-btn stop" type="button" title="Stop">?</button>
           </div>
           <label class="backdrop-pick">Backdrop
             <select id="backdrop-select" aria-label="Backdrop"></select>
           </label>
-          <button id="btn-bg-store" class="iconbtn" type="button" title="Backdrop store — pick a ready-made scene" aria-label="Backdrop store">🛍️</button>
-          <button id="btn-bg-paint" class="iconbtn" type="button" title="Paint a backdrop" aria-label="Paint a backdrop">🎨</button>
-          <button id="btn-debug" class="iconbtn" type="button" title="Live debugger — FPS, logic steps, threads, clones" aria-label="Live debugger">📊</button>
-          <button id="btn-stage-settings" class="iconbtn" type="button" title="Stage speed — FPS and Turbo mode" aria-label="Stage speed settings">⚙</button>
-          <button id="btn-fullscreen" class="iconbtn" type="button" title="Fullscreen stage">⛶</button>
+          <button id="btn-bg-store" class="iconbtn" type="button" title="Backdrop store � pick a ready-made scene" aria-label="Backdrop store">???</button>
+          <button id="btn-bg-paint" class="iconbtn" type="button" title="Paint a backdrop" aria-label="Paint a backdrop">??</button>
+          <button id="btn-debug" class="iconbtn" type="button" title="Live debugger � FPS, logic steps, threads, clones" aria-label="Live debugger">??</button>
+          <button id="btn-stage-settings" class="iconbtn" type="button" title="Stage speed � FPS and Turbo mode" aria-label="Stage speed settings">?</button>
+          <button id="btn-fullscreen" class="iconbtn" type="button" title="Fullscreen stage">?</button>
         </div>
         <div class="stage-box">
           <canvas id="stage" width="480" height="360"></canvas>
           <div id="stage-debug" class="stage-debug" hidden aria-live="off"></div>
-          <div id="stage-speed" class="stage-speed" hidden>⚡ Turbo</div>
+          <div id="stage-speed" class="stage-speed" hidden>? Turbo</div>
         </div>
         <div class="sprites-area">
           <div class="sprites-head">Sprites <span class="muted">click one to code it</span></div>
@@ -138,16 +138,16 @@
 
   <script src="js/config.js"></script>
   <script src="js/assets.js"></script>
-  <script src="js/blocks.js?v=3"></script>
-  <script src="js/runtime.js?v=7"></script>
+  <script src="js/blocks.js?v=4"></script>
+  <script src="js/runtime.js?v=8"></script>
   <script src="js/painter.js"></script>
   <script src="js/store.js?v=4"></script>
   <script src="js/auth.js?v=3"></script>
   <script src="js/ai-config.js?v=2"></script>
-  <script src="js/ai-code.js?v=4"></script>
-  <script src="js/js-code.js?v=3"></script>
+  <script src="js/ai-code.js?v=5"></script>
+  <script src="js/js-code.js?v=4"></script>
   <script src="js/ai-client.js?v=3"></script>
   <script src="js/ai-widget.js?v=3"></script>
-  <script src="js/editor.js?v=6"></script>
+  <script src="js/editor.js?v=7"></script>
 </body>
 </html>

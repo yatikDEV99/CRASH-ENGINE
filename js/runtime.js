@@ -16,6 +16,65 @@
   const GRAVITY_ACCEL = 900;      // px/s² at gravity = 1
   const ASSET_DRAW_SIZE = 56;     // largest side of a sprite image at size 100 %
   const MAX_CLONES = 300;
+  const MAX_CLONE_LIMIT = 1000;
+
+  function normalizeCloneLimit(v) {
+    if (v === undefined || v === null || v === '') return MAX_CLONES;
+    const n = Math.round(Number(v));
+    if (!isFinite(n)) return MAX_CLONES;
+    return clamp(n, 1, MAX_CLONE_LIMIT);
+  }
+
+  // ---- tiny colour helpers for pen RGB / hue tools ----------------------------
+  const NAMED_COLORS = {
+    black: '#000000', white: '#ffffff', red: '#ff0000', green: '#008000', lime: '#00ff00', blue: '#0000ff',
+    yellow: '#ffff00', cyan: '#00ffff', aqua: '#00ffff', magenta: '#ff00ff', fuchsia: '#ff00ff', orange: '#ffa500',
+    purple: '#800080', pink: '#ffc0cb', gray: '#808080', grey: '#808080', silver: '#c0c0c0', maroon: '#800000',
+    olive: '#808000', navy: '#000080', teal: '#008080', brown: '#a52a2a', gold: '#ffd700', indigo: '#4b0082'
+  };
+  function parseColorToRgb(raw) {
+    let s = String(raw === undefined || raw === null ? '' : raw).trim().toLowerCase();
+    if (NAMED_COLORS[s]) s = NAMED_COLORS[s];
+    let m = /^#([0-9a-f]{3})$/.exec(s);
+    if (m) return [parseInt(m[1][0] + m[1][0], 16), parseInt(m[1][1] + m[1][1], 16), parseInt(m[1][2] + m[1][2], 16)];
+    m = /^#([0-9a-f]{6})$/.exec(s);
+    if (m) return [parseInt(m[1].slice(0, 2), 16), parseInt(m[1].slice(2, 4), 16), parseInt(m[1].slice(4, 6), 16)];
+    m = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/.exec(s);
+    if (m) return [clamp(Math.round(+m[1]), 0, 255), clamp(Math.round(+m[2]), 0, 255), clamp(Math.round(+m[3]), 0, 255)];
+    return null;
+  }
+  function rgbToHex(r, g, b) {
+    const h = n => clamp(Math.round(n), 0, 255).toString(16).padStart(2, '0');
+    return '#' + h(r) + h(g) + h(b);
+  }
+  function rgbToHsl(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    let h = 0, s = 0, l = (max + min) / 2;
+    if (max !== min) {
+      const d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+      else if (max === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h /= 6;
+    }
+    return [h, s, l];
+  }
+  function hslToRgb(h, s, l) {
+    h = ((h % 1) + 1) % 1;
+    if (s === 0) { const v = Math.round(l * 255); return [v, v, v]; }
+    const hue = (p, q, t) => {
+      if (t < 0) t += 1; if (t > 1) t -= 1;
+      if (t < 1 / 6) return p + (q - p) * 6 * t;
+      if (t < 1 / 2) return q;
+      if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+      return p;
+    };
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    return [hue(p, q, h + 1 / 3) * 255, hue(p, q, h) * 255, hue(p, q, h - 1 / 3) * 255];
+  }
   const MAX_PHYSICS_DT = 0.05;    // seconds — stops sprites teleporting after a lag spike
 
   function toNum(v) {
@@ -154,6 +213,8 @@
       this.defs = {};
       this.spriteOrder = [];
       this.stageFps = 60;
+      this.cloneLimit = MAX_CLONES;
+      this.freezeUntil = 0;
       this.monitors = { vars: {}, lists: {} };
       this._simOffset = 0;       // extra simulated ms added by Turbo mode
       this._lastFrameTs = 0;
@@ -182,6 +243,8 @@
       this.stopAll();
       this.project = project || {};
       this.stageFps = normalizeFps(this.project.stage && this.project.stage.fps);
+      this.cloneLimit = normalizeCloneLimit(this.project.stage && this.project.stage.cloneLimit);
+      this.freezeUntil = 0;
       this._simOffset = 0;
       this._lastFrameTs = 0;
       this.answer = '';
@@ -313,6 +376,7 @@
       this.backdrop = null;
       this.shakeUntil = 0;
       this.flash = null;
+      this.freezeUntil = 0;
       this.timerStart = this.now;
       this.lastStep = 0;
       this.liveSprites().forEach(sp => {
@@ -328,6 +392,7 @@
     stopAll() {
       this.threads.forEach(t => { t.dead = true; });
       this.threads = [];
+      this.freezeUntil = 0;
       this.flagClicked = false; // stopped: key / click / touch / broadcast hats wait for the next 🏁
       if (this.sprites) {
         // Speech bubbles stay on screen (so a final "Game over!" can be read); resetSprites clears them on 🏁.
@@ -446,7 +511,7 @@
     /** Clones — copies of a sprite that share its scripts. */
     createClone(parent) {
       if (!parent) return null;
-      if (this.spriteOrder.length >= MAX_CLONES) return null;
+      if (this.spriteOrder.length >= (this.cloneLimit || MAX_CLONES)) return null;
       const def = parent.def || this.defs[parent.baseId];
       if (!def) return null;
       const id = parent.baseId + '#c' + (++this.cloneSeq);
@@ -488,6 +553,21 @@
     getStats() {
       let clones = 0;
       if (this.sprites) Object.keys(this.sprites).forEach(id => { if (this.sprites[id] && this.sprites[id].isClone) clones++; });
+      let blocks = 0, scripts = 0;
+      const walk = b => {
+        if (!b || typeof b !== 'object') return 0;
+        let n = 1;
+        if (b.inputs) Object.keys(b.inputs).forEach(k => { const i = b.inputs[k]; if (i && i.block) n += walk(i.block); });
+        ['body', 'else'].forEach(k => { if (Array.isArray(b[k])) b[k].forEach(c => { n += walk(c); }); });
+        return n;
+      };
+      ((this.project && this.project.sprites) || []).forEach(sp => {
+        (sp && Array.isArray(sp.scripts) ? sp.scripts : []).forEach(sc => {
+          if (!Array.isArray(sc) || !sc.length) return;
+          scripts++;
+          sc.forEach(b => { blocks += walk(b); });
+        });
+      });
       return {
         fps: Math.round(this._measuredFps * 10) / 10,
         stepsPerSecond: this._measuredSteps,
@@ -495,7 +575,11 @@
         turbo: this.stageFps === 0,
         threads: this.threads ? this.threads.length : 0,
         clones: clones,
+        cloneLimit: this.cloneLimit || MAX_CLONES,
         sprites: this.spriteOrder ? this.spriteOrder.length : 0,
+        blocks: blocks,
+        scripts: scripts,
+        frozen: !!(this.freezeUntil && this.now < this.freezeUntil),
         running: !!this.flagClicked
       };
     }
@@ -568,6 +652,12 @@
       // run before gravity gets a chance to pull sprites down for one frame.
       const dt = this.lastStep ? clamp((now - this.lastStep) / 1000, 0, MAX_PHYSICS_DT) : 0;
       this.lastStep = now;
+
+      // Hit-stop: "freeze everything for ..." pauses physics, scripts and animations for a moment.
+      if (this.freezeUntil) {
+        if (now < this.freezeUntil) return;
+        this.freezeUntil = 0;
+      }
 
       // 1) Physics: velocity + gravity + landing on the ground line.
       // Only while the project is running — sprites stay put before 🏁 and after stop all.
@@ -707,6 +797,20 @@
           const i = this.listArr(f.LIST).findIndex(v => toStr(v).toLowerCase() === needle);
           return i + 1;
         }
+        case 'lists_join': {
+          const sep = toStr(E('SEP'));
+          const out = this.listArr(f.LIST).map(toStr).join(sep);
+          return out.length > 100000 ? out.slice(0, 100000) : out;
+        }
+        case 'lists_last': {
+          const arr = this.listArr(f.LIST);
+          return arr.length ? arr[arr.length - 1] : '';
+        }
+        case 'lists_sum': {
+          let total = 0;
+          this.listArr(f.LIST).forEach(v => { if (isNumeric(v)) total += Number(v); });
+          return roundNum(total);
+        }
 
         case 'motion_xposition': return sp ? roundNum(sp.x) : 0;
         case 'motion_yposition': return sp ? roundNum(sp.y) : 0;
@@ -736,6 +840,13 @@
         }
         case 'sensing_fps': return this._measuredFps > 0 ? Math.round(this._measuredFps) : 0;
         case 'sensing_frametime': return this._measuredFps > 0 ? Math.round(10000 / this._measuredFps) / 10 : 0;
+        case 'sensing_clonecount': {
+          let n = 0;
+          if (this.sprites) Object.keys(this.sprites).forEach(id => { if (this.sprites[id] && this.sprites[id].isClone) n++; });
+          return n;
+        }
+        case 'control_frozen': return !!(this.freezeUntil && this.now < this.freezeUntil);
+        case 'looks_size': return sp ? roundNum(sp.size) : 100;
 
         case 'looks_costumenumber': {
           if (!sp) return 0;
@@ -1023,6 +1134,12 @@
         case 'motion_changey': this.setPos(sp, sp.x, sp.y + toNum(E('DY')), true); return;
         case 'motion_sety': this.setPos(sp, sp.x, toNum(E('Y')), true); return;
         case 'motion_ifonedgebounce': this.bounce(sp); return;
+        case 'motion_pointtowardsxy': {
+          const tx = toNum(E('X')), ty = toNum(E('Y'));
+          if (Math.abs(tx - sp.x) < 0.0001 && Math.abs(ty - sp.y) < 0.0001) return;
+          sp.direction = normalizeDirection(Math.atan2(ty - sp.y, tx - sp.x) * 180 / Math.PI);
+          return;
+        }
 
         // ---- Looks
         case 'looks_say': sp.bubble = { text: toStr(E('MESSAGE')), think: false, until: 0 }; return;
@@ -1164,6 +1281,13 @@
           thread.dead = true;
           return;
         }
+        case 'control_setfps': this.setFps(toNum(E('FPS'))); return;
+        case 'control_freeze': {
+          const secs = clamp(toNum(E('SECS')), 0, 60);
+          this.freezeUntil = this.now + secs * 1000;
+          return;
+        }
+        case 'control_clone_limit': this.cloneLimit = normalizeCloneLimit(toNum(E('N'))); return;
 
         // ---- Sensing
         case 'sensing_resettimer': this.timerStart = this.now; return;
@@ -1187,6 +1311,14 @@
         case 'pen_up': sp.penDown = false; return;
         case 'pen_setcolor': sp.penColor = f.COLOR || '#3b82f6'; return;
         case 'pen_setpenhex': { const c = toStr(E('COLOR')).trim(); if (c) sp.penColor = c; return; }
+        case 'pen_setcolorrgb': sp.penColor = rgbToHex(toNum(E('R')), toNum(E('G')), toNum(E('B'))); return;
+        case 'pen_changehue': {
+          const rgb = parseColorToRgb(sp.penColor) || [59, 130, 246];
+          const hsl = rgbToHsl(rgb[0], rgb[1], rgb[2]);
+          const out = hslToRgb(hsl[0] + toNum(E('DEG')) / 360, hsl[1], hsl[2]);
+          sp.penColor = rgbToHex(out[0], out[1], out[2]);
+          return;
+        }
         case 'pen_setsize': sp.penSize = clamp(toNum(E('SIZE')), 1, 100); return;
         case 'pen_changepensize': sp.penSize = clamp(sp.penSize + toNum(E('DELTA')), 1, 100); return;
         case 'pen_settransparency': sp.penAlpha = 1 - clamp(toNum(E('VALUE')), 0, 100) / 100; return;
@@ -1219,6 +1351,13 @@
           return;
         }
         case 'lists_clearall': this.lists[f.LIST] = []; return;
+        case 'lists_sort': {
+          const arr = this.listArr(f.LIST);
+          const allNum = arr.length > 0 && arr.every(isNumeric);
+          arr.sort(allNum ? (a, b) => Number(a) - Number(b) : (a, b) => compareValues(a, b));
+          return;
+        }
+        case 'lists_reverse': this.listArr(f.LIST).reverse(); return;
         case 'lists_show': this.monitors.lists[f.LIST] = true; return;
         case 'lists_hide': this.monitors.lists[f.LIST] = false; return;
 

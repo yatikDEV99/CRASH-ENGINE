@@ -2225,9 +2225,11 @@
       panel.appendChild(el('div', { class: 'dbg-row' }, el('span', null, 'Logic speed'), el('b', { class: s.stepsPerSecond > s.fps * 1.6 ? 'dbg-turbo' : '' }, s.stepsPerSecond + ' steps/s')));
     }
     panel.appendChild(el('div', { class: 'dbg-row' }, el('span', null, 'Threads'), el('b', null, String(s.threads))));
-    panel.appendChild(el('div', { class: 'dbg-row' }, el('span', null, 'Clones'), el('b', null, String(s.clones))));
+    panel.appendChild(el('div', { class: 'dbg-row' }, el('span', null, 'Clones'), el('b', null, s.clones + ' / ' + s.cloneLimit)));
+    panel.appendChild(el('div', { class: 'dbg-row' }, el('span', null, 'Scripts'), el('b', null, String(s.scripts))));
+    panel.appendChild(el('div', { class: 'dbg-row' }, el('span', null, 'Blocks'), el('b', null, String(s.blocks))));
     panel.appendChild(el('div', { class: 'dbg-row' }, el('span', null, 'Instances'), el('b', null, String(s.sprites))));
-    panel.appendChild(el('div', { class: 'dbg-row' }, el('span', null, 'Status'), el('b', null, s.running ? '▶ running' : '⏹ stopped')));
+    panel.appendChild(el('div', { class: 'dbg-row' }, el('span', null, 'Status'), el('b', null, s.frozen ? '❄ frozen' : (s.running ? '▶ running' : '⏹ stopped'))));
   }
 
   function toggleDebugPanel(force) {

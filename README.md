@@ -152,7 +152,18 @@ node server/test-js-code.js
 * **Variables / Lists**: `show variable`, `hide variable`, `show list`, `hide list` paint live monitors on the stage; monitors are stored in `project.stage.monitors` and drawn top-left (lists show up to 8 rows plus a "… more" line).
 * AI builder and JavaScript view understand every one of these blocks (aliases `warp`, `ask`, `answer`, `current`, `fps`, `frametime`, `goforward`, `gobackward`, `costumenumber`, `costumename`, `backdropnumber`, `backdropname`, `changevolume`, `volume`, `setpenhex`, `changepensize`, `settransparency`, `changetransparency`, `isplaying`, `frame`, `showvar`, `hidevar`, `showlist`, `hidelist`; optional top-level `fps` in AI JSON).
 
-The block language now has **177 blocks** (up from 153).
+### Speed control, hit-stop, clone limits, pen RGB & list power tools
+
+* **Runtime speed control**: `set stage speed to %FPS FPS (0 = Turbo)` switches FPS/Turbo from inside a script (`setStageSpeed` in JS view, `setfps` in AI JSON); the debugger badge updates immediately.
+* **Hit-stop freeze**: `freeze everything for %SECS seconds` pauses physics, scripts and animations for a short moment — perfect for punchy impacts, explosions and boss hits (`freezeEverything` / `freeze`). `frozen?` (boolean) reports whether the freeze is active. Waits simply continue afterwards and timers keep real time.
+* **Clone tools**: `set clone limit to %N` (runtime range 1–1000, default 300; a project may also start with `stage.cloneLimit`) and the `number of clones` reporter; the debugger shows clones as `active / limit`.
+* **Motion & looks**: `point towards x: %X y: %Y` aims at any point (e.g. the mouse), and the `size %` reporter reads the sprite's current size.
+* **Pen colour tools**: `set pen color to R %R G %G B %B` (0–255 channels) and `change pen hue by %DEG degrees` (rotates the current pen colour around the colour wheel — works from hex, RGB, or named colours like `red`, `gold`, `teal`).
+* **List power tools**: `join [LIST] with %SEP` (turns a list into text), `last item of [LIST]`, `sum of [LIST]` (adds all numeric items), `sort [LIST]` (numbers ascending, otherwise case-insensitive text) and `reverse [LIST]`.
+* **Live debugger extras**: the 📊 panel now also counts project scripts and blocks (including nested reporters), shows the clone limit, and displays `❄ frozen` during hit-stop.
+* All of these work from blocks, the JavaScript view (`setStageSpeed`, `freezeEverything`, `frozen`, `setCloneLimit`, `cloneCount`, `pointTowardsXY`, `size`, `setPenColorRGB`, `changePenHueBy`, `joinList`, `listLast`, `listSum`, `sortList`, `reverseList`) and the AI builder (`setfps`, `freeze`, `frozen`, `clonelimit`, `clonecount`, `pointtowardsxy`, `size`, `setpenrgb`, `changehue`, `joinlist`, `last`, `sum`, `sort`, `reverselist`).
+
+The block language now has **191 blocks** (up from 153 before the speed and toolbox batches).
 
 ---
 
@@ -270,7 +281,7 @@ css/ai-widget.css        credits chip + floating AI widget
 css/owner.css            owner panel
 js/config.js             site name, store endpoint, namespace
 js/blocks.js             block definitions
-js/runtime.js            game runtime (canvas, physics, clones, pen, sounds, lists, notes, stage text, animations, FPS/Turbo, warp, monitors, debugger stats)
+js/runtime.js            game runtime (canvas, physics, clones, pen/RGB colours, sounds, lists, notes, stage text, animations, FPS/Turbo, warp, hit-stop, clone limits, monitors, debugger stats)
 js/js-code.js            JavaScript view: blocks <-> JavaScript compiler (window.CrashCode)
 js/assets.js             emoji / pixel art library
 js/painter.js            pixel-art editor
@@ -291,7 +302,7 @@ server/keys.json         YOUR secrets (git-ignored, never ship)
 server/data/             ledger + local data (git-ignored)
 server/test-ai-code.js   compiler unit tests
 server/test-js-code.js   JavaScript view unit tests (blocks <-> JavaScript round-trips)
-server/test-runtime-extra.js runtime tests (Turbo/FPS cap, warp, ask/answer, time, layers, pen extras, monitors, animation reporters)
+server/test-runtime-extra.js runtime tests (Turbo/FPS cap, warp, hit-stop, clone limit, colour tools, list tools, ask/answer, time, layers, pen extras, monitors, animation reporters, JS/AI round-trips)
 Dockerfile               Railway image (site + server), secrets come from env at runtime
 .dockerignore            keeps secrets/local data/README out of the image
 .railwayignore           keeps secrets/local data/static mirror out of railway up

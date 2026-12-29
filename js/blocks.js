@@ -183,6 +183,7 @@
     { type: 'motion_sety', cat: 'motion', shape: 'stack', text: 'set y to %Y', inputs: { Y: { kind: 'number', default: 0 } } },
     { type: 'motion_pointindirection', cat: 'motion', shape: 'stack', text: 'point in direction %DIRECTION', inputs: { DIRECTION: { kind: 'number', default: 90 } } },
     { type: 'motion_ifonedgebounce', cat: 'motion', shape: 'stack', text: 'if on edge, bounce' },
+    { type: 'motion_pointtowardsxy', cat: 'motion', shape: 'stack', text: 'point towards x: %X y: %Y', inputs: { X: { kind: 'number', default: 0 }, Y: { kind: 'number', default: 0 } } },
     { type: 'motion_xposition', cat: 'motion', shape: 'reporter', text: 'x position' },
     { type: 'motion_yposition', cat: 'motion', shape: 'reporter', text: 'y position' },
     { type: 'motion_direction', cat: 'motion', shape: 'reporter', text: 'direction' },
@@ -211,6 +212,7 @@
     { type: 'looks_costumename', cat: 'looks', shape: 'reporter', text: 'costume name' },
     { type: 'looks_backdropnumber', cat: 'looks', shape: 'reporter', text: 'backdrop number' },
     { type: 'looks_backdropname', cat: 'looks', shape: 'reporter', text: 'backdrop name' },
+    { type: 'looks_size', cat: 'looks', shape: 'reporter', text: 'size %' },
 
     // ---------------- Sound
     { type: 'sound_play', cat: 'sound', shape: 'stack', text: 'start sound [SOUND]', fields: { SOUND: { from: 'sounds' } } },
@@ -234,6 +236,10 @@
     { type: 'control_repeat', cat: 'control', shape: 'stack', text: 'repeat %TIMES', inputs: { TIMES: { kind: 'number', default: 10 } }, body: ['body'] },
     { type: 'control_forever', cat: 'control', shape: 'cap', text: 'forever', body: ['body'] },
     { type: 'control_warp', cat: 'control', shape: 'stack', text: 'run without screen refresh', body: ['body'] },
+    { type: 'control_setfps', cat: 'control', shape: 'stack', text: 'set stage speed to %FPS FPS (0 = Turbo)', inputs: { FPS: { kind: 'number', default: 60 } } },
+    { type: 'control_freeze', cat: 'control', shape: 'stack', text: 'freeze everything for %SECS seconds', inputs: { SECS: { kind: 'number', default: 0.25 } } },
+    { type: 'control_frozen', cat: 'control', shape: 'boolean', text: 'frozen?' },
+    { type: 'control_clone_limit', cat: 'control', shape: 'stack', text: 'set clone limit to %N', inputs: { N: { kind: 'number', default: 300 } } },
     { type: 'control_if', cat: 'control', shape: 'stack', text: 'if %COND then', inputs: { COND: { kind: 'boolean' } }, body: ['body'] },
     { type: 'control_if_else', cat: 'control', shape: 'stack', text: 'if %COND then', inputs: { COND: { kind: 'boolean' } }, body: ['body', 'else'] },
     { type: 'control_wait_until', cat: 'control', shape: 'stack', text: 'wait until %COND', inputs: { COND: { kind: 'boolean' } } },
@@ -257,6 +263,7 @@
     { type: 'sensing_current', cat: 'sensing', shape: 'reporter', text: 'current [TYPE]', fields: { TYPE: { from: 'currenttime', default: 'year' } } },
     { type: 'sensing_fps', cat: 'sensing', shape: 'reporter', text: 'frames per second' },
     { type: 'sensing_frametime', cat: 'sensing', shape: 'reporter', text: 'frame time (ms)' },
+    { type: 'sensing_clonecount', cat: 'sensing', shape: 'reporter', text: 'number of clones' },
 
     // ---------------- Operators
     { type: 'operator_add', cat: 'operators', shape: 'reporter', text: '%A + %B', inputs: { A: { kind: 'number', default: 0 }, B: { kind: 'number', default: 0 } } },
@@ -295,6 +302,11 @@
     { type: 'lists_len', cat: 'lists', shape: 'reporter', text: 'length of [LIST]', fields: { LIST: { from: 'lists', allowNew: true } } },
     { type: 'lists_has', cat: 'lists', shape: 'boolean', text: '[LIST] contains %VALUE ?', inputs: { VALUE: { kind: 'text', default: 'thing' } }, fields: { LIST: { from: 'lists', allowNew: true } } },
     { type: 'lists_index', cat: 'lists', shape: 'reporter', text: 'item # of %VALUE in [LIST]', inputs: { VALUE: { kind: 'text', default: 'thing' } }, fields: { LIST: { from: 'lists', allowNew: true } } },
+    { type: 'lists_join', cat: 'lists', shape: 'reporter', text: 'join [LIST] with %SEP', inputs: { SEP: { kind: 'text', default: ', ' } }, fields: { LIST: { from: 'lists', allowNew: true } } },
+    { type: 'lists_last', cat: 'lists', shape: 'reporter', text: 'last item of [LIST]', fields: { LIST: { from: 'lists', allowNew: true } } },
+    { type: 'lists_sum', cat: 'lists', shape: 'reporter', text: 'sum of [LIST]', fields: { LIST: { from: 'lists', allowNew: true } } },
+    { type: 'lists_sort', cat: 'lists', shape: 'stack', text: 'sort [LIST]', fields: { LIST: { from: 'lists', allowNew: true } } },
+    { type: 'lists_reverse', cat: 'lists', shape: 'stack', text: 'reverse [LIST]', fields: { LIST: { from: 'lists', allowNew: true } } },
     { type: 'lists_show', cat: 'lists', shape: 'stack', text: 'show list [LIST]', fields: { LIST: { from: 'lists', allowNew: true } } },
     { type: 'lists_hide', cat: 'lists', shape: 'stack', text: 'hide list [LIST]', fields: { LIST: { from: 'lists', allowNew: true } } },
 
@@ -322,6 +334,8 @@
     { type: 'pen_up', cat: 'pen', shape: 'stack', text: 'pen up' },
     { type: 'pen_setcolor', cat: 'pen', shape: 'stack', text: 'set pen color to [COLOR]', fields: { COLOR: { kind: 'color', default: PALETTE_DEFAULT } } },
     { type: 'pen_setpenhex', cat: 'pen', shape: 'stack', text: 'set pen color to %COLOR', inputs: { COLOR: { kind: 'text', default: '#3b82f6' } } },
+    { type: 'pen_setcolorrgb', cat: 'pen', shape: 'stack', text: 'set pen color to R %R G %G B %B', inputs: { R: { kind: 'number', default: 59 }, G: { kind: 'number', default: 130 }, B: { kind: 'number', default: 246 } } },
+    { type: 'pen_changehue', cat: 'pen', shape: 'stack', text: 'change pen hue by %DEG degrees', inputs: { DEG: { kind: 'number', default: 30 } } },
     { type: 'pen_setsize', cat: 'pen', shape: 'stack', text: 'set pen size to %SIZE', inputs: { SIZE: { kind: 'number', default: 3 } } },
     { type: 'pen_changepensize', cat: 'pen', shape: 'stack', text: 'change pen size by %DELTA', inputs: { DELTA: { kind: 'number', default: 1 } } },
     { type: 'pen_settransparency', cat: 'pen', shape: 'stack', text: 'set pen transparency to %VALUE %', inputs: { VALUE: { kind: 'number', default: 0 } } },
