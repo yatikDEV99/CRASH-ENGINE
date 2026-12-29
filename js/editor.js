@@ -19,6 +19,8 @@
   let project = null;
   let currentSpriteId = null;
   let currentCat = 'motion';
+  let paletteQuery = '';     // live text in the palette search box ('' = normal category view)
+  const paletteSearchText = new Map(); // block type -> lowercased search index (built lazily)
   let codeMode = 'blocks';   // 'blocks' | 'js' (JavaScript view for the selected sprite) | 'anim' (Animation tab)
   let jsDirty = false;       // true when the JavaScript text has edits that were not applied to blocks yet
   let jsErrorLine = 0;       // 1-based line of the last JavaScript error (highlighted in the editor)
@@ -775,20 +777,100 @@
   function renderCats() {
     const nav = $('cats');
     nav.innerHTML = '';
+    const searching = !!paletteQuery.trim();
     global.CATEGORIES.forEach(cat => {
-      const btn = el('button', { class: 'cat-btn' + (cat.id === currentCat ? ' active' : ''), style: { '--c': cat.color }, title: cat.name },
+      const btn = el('button', { class: 'cat-btn' + (!searching && cat.id === currentCat ? ' active' : ''), style: { '--c': cat.color }, title: cat.name },
         el('span', { class: 'cat-ic' }, cat.icon),
         el('span', { class: 'cat-nm' }, cat.name)
       );
-      btn.addEventListener('click', () => { currentCat = cat.id; renderCats(); renderPalette(); });
+      btn.addEventListener('click', () => {
+        currentCat = cat.id;
+        clearPaletteSearch();
+        renderCats();
+        renderPalette();
+      });
       nav.appendChild(btn);
     });
+  }
+
+  /** One lowercased haystack per block: label, template text, type, category, JS name and AI alias. */
+  function paletteSearchTextFor(def) {
+    if (paletteSearchText.has(def.type)) return paletteSearchText.get(def.type);
+    const cat = global.CATEGORIES.find(c => c.id === def.cat);
+    const parts = [def.text || '', def.type || '', cat ? cat.name : ''];
+    try {
+      const ai = global.CrashAICode;
+      if (ai && ai.ALIAS_OF && ai.ALIAS_OF[def.type]) parts.push(ai.ALIAS_OF[def.type]);
+      if (ai && ai.ALIAS && ai.ALIAS[ai.ALIAS_OF[def.type]]) parts.push(ai.ALIAS[ai.ALIAS_OF[def.type]].text || '');
+    } catch (e) { /* search still works without aliases */ }
+    try {
+      const js = global.CrashCode;
+      if (js && js.NAMES && js.NAMES[def.type]) parts.push(js.NAMES[def.type]);
+    } catch (e) { /* search still works without JS names */ }
+    const hay = parts.join(' ').toLowerCase();
+    paletteSearchText.set(def.type, hay);
+    return hay;
+  }
+
+  /** Does a block match every word in the query? (e.g. "fade out", "list sort", "pen rgb") */
+  function blockMatchesQuery(def, tokens) {
+    if (!tokens.length) return true;
+    const hay = paletteSearchTextFor(def);
+    for (let i = 0; i < tokens.length; i++) {
+      if (hay.indexOf(tokens[i]) === -1) return false;
+    }
+    return true;
+  }
+
+  function syncPaletteSearchBox() {
+    const box = $('palette-search');
+    if (box && box.value !== paletteQuery) box.value = paletteQuery;
+  }
+
+  function clearPaletteSearch() {
+    if (!paletteQuery) return false;
+    paletteQuery = '';
+    syncPaletteSearchBox();
+    return true;
+  }
+
+  function renderPaletteSearch(list, sprite) {
+    const query = paletteQuery.trim();
+    const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
+    const info = $('palette-search-info');
+    let total = 0;
+    global.CATEGORIES.forEach(cat => {
+      const defs = (global.BLOCKS_BY_CAT[cat.id] || []).filter(def => blockMatchesQuery(def, tokens));
+      if (!defs.length) return;
+      list.appendChild(el('div', { class: 'palette-search-cat', style: { '--c': cat.color } }, cat.icon + ' ' + cat.name));
+      defs.forEach(def => {
+        total++;
+        const item = el('div', { class: 'palette-item', 'data-type': def.type });
+        item.appendChild(renderBlock(newBlock(def.type), { palette: true }, sprite));
+        list.appendChild(item);
+      });
+    });
+    if (!total) {
+      list.appendChild(el('div', { class: 'palette-empty' },
+        el('b', null, 'No blocks match “' + query + '”.'),
+        el('br'),
+        'Try a word like move, fade, clone, list, pen, note or click.'
+      ));
+    }
+    if (info) info.textContent = total ? total + (total === 1 ? ' block' : ' blocks') + ' match “' + query + '” — Esc clears' : 'No matching blocks';
+    list.scrollTop = 0;
   }
 
   function renderPalette() {
     const list = $('palette-list');
     list.innerHTML = '';
     const sprite = currentSprite();
+    const info = $('palette-search-info');
+    if (paletteQuery.trim()) {
+      renderPaletteSearch(list, sprite);
+      return;
+    }
+    if (info) info.textContent = '';
     if (currentCat === 'variables') {
       const btn = el('button', { class: 'make-var', type: 'button', 'data-action': 'new-variable' }, '＋ Make a Variable');
       list.appendChild(btn);
@@ -2895,6 +2977,8 @@
         el('div', null,
           el('h3', null, 'Blocks'),
           el('p', null, 'Drag blocks from the left into the workspace. Drop a reporter (oval) into a rounded input, or a boolean (hexagon) into a hexagonal slot. Drag a block back to the palette to delete it.'),
+          el('h3', null, '🔎 Palette search'),
+          el('p', null, 'Type in the search box at the top of the palette to search every category at once — it matches block labels (try “fade out”, “list sort”, “pen color”, “clone”), category names, the JavaScript function name and the AI builder alias. Press / anywhere in the Blocks tab to jump to the search box, Esc to clear it, or click a category to go back to browsing.'),
           el('h3', null, 'Sprites & 🎨 Painter'),
           el('p', null, 'Each sprite has its own code. Click a sprite card to switch, double-click its name to rename, use ⧉ to duplicate and ✕ to delete. “＋ Add sprite” and the 🛍️ Asset Store give you 300+ emoji, pixel-art sprites and backdrops; 🎨 on a sprite card (or the stage backdrop buttons) opens the Painter where you draw your own pixel art and save it inside your project.'),
           el('h3', null, '🕹️ Arcade physics'),
@@ -2921,7 +3005,8 @@
           shortcut('Ctrl/⌘ + S', 'Save now (browser + account)'),
           shortcut('Ctrl/⌘ + Enter', 'JavaScript tab: Apply to Blocks'),
           shortcut('Tab', 'JavaScript tab: insert 2 spaces'),
-          shortcut('Esc', 'Close dialog / exit fullscreen'),
+          shortcut('/', 'Blocks tab: search the palette'),
+          shortcut('Esc', 'Close dialog / exit fullscreen / clear palette search'),
           el('h3', null, 'Extras beyond Scratch'),
           el('p', null, 'Undo & redo for blocks, a two-way JavaScript view and a frame-by-frame Animation tab like MakeCode Arcade, stage text + text helpers, lists, notes and volume, remix any published game in one click, 300+ built-in costumes/backdrops plus the Painter and Asset Store, Arcade physics and clones, Maker blocks, a game logo at publish, the Pen category, instant publishing with embed links, and save-as-copy when you publish a remix.')
         )
@@ -3050,6 +3135,31 @@
     // Palette
     $('palette-list').addEventListener('pointerdown', onPalettePointerDown);
     $('palette-list').addEventListener('click', onPaletteClick);
+    const searchBox = $('palette-search');
+    if (searchBox) {
+      const applySearch = () => {
+        const had = !!paletteQuery.trim();
+        paletteQuery = searchBox.value || '';
+        if (had !== !!paletteQuery.trim()) renderCats();
+        renderPalette();
+      };
+      searchBox.addEventListener('input', applySearch);
+      searchBox.addEventListener('search', applySearch);
+      searchBox.addEventListener('keydown', e => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (paletteQuery) {
+            paletteQuery = '';
+            searchBox.value = '';
+            renderCats();
+            renderPalette();
+          } else {
+            searchBox.blur();
+          }
+        }
+      });
+    }
 
     // Workspace
     const ws = $('workspace');
@@ -3114,7 +3224,8 @@
       if (e.key === 'Escape') {
         if (isModalOpen()) { closeModal(); return; }
         const card = document.querySelector('.stage-card.fullscreen');
-        if (card) toggleFullscreen();
+        if (card) { toggleFullscreen(); return; }
+        if (paletteQuery) { paletteQuery = ''; syncPaletteSearchBox(); renderCats(); renderPalette(); }
         return;
       }
       if (mod && e.key.toLowerCase() === 's') {
@@ -3125,6 +3236,15 @@
         return;
       }
       if (typing) return;
+      if (e.key === '/' && !mod && !e.altKey && !isModalOpen() && codeMode === 'blocks') {
+        const box = $('palette-search');
+        if (box) {
+          e.preventDefault();
+          box.focus();
+          box.select();
+          return;
+        }
+      }
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) redo(); else undo();

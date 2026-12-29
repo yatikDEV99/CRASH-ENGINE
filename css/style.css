@@ -499,11 +499,47 @@ body.page-editor { display: flex; flex-direction: column; height: 100vh; overflo
 .cat-btn .cat-ic { font-size: 19px; line-height: 1; }
 .cat-btn:hover { background: #eceef7; }
 .cat-btn.active { background: var(--c); color: #fff; box-shadow: 0 6px 12px rgba(20, 24, 60, .18); }
+.palette-main {
+  flex: 1 1 auto; min-width: 0; min-height: 0;
+  display: flex; flex-direction: column;
+}
+.palette-search { flex: 0 0 auto; padding: 10px 10px 2px; }
+.palette-search input {
+  width: 100%; box-sizing: border-box;
+  padding: 8px 11px; border-radius: 10px;
+  border: 1.5px solid var(--line, #e5e7eb); background: #f8f9fd;
+  font: inherit; font-size: 12.5px; font-weight: 600; color: #1f2937;
+  outline: none; transition: border-color .12s, background .12s, box-shadow .12s;
+}
+.palette-search input::placeholder { color: #9ca3af; font-weight: 600; }
+.palette-search input:focus {
+  border-color: #6366f1; background: #fff;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, .16);
+}
+.palette-search-info {
+  font-size: 11px; font-weight: 700; color: #6b7280;
+  padding: 5px 3px 0; min-height: 15px;
+}
+.palette-search-info:empty { display: none; }
 .palette-list {
-  flex: 1 1 auto; min-width: 0; overflow: auto;
+  flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto;
   padding: 14px 12px 40px;
   display: flex; flex-direction: column; align-items: flex-start; gap: 9px;
 }
+.palette-search-cat {
+  --c: #6366f1;
+  margin: 8px 0 2px; padding: 3px 9px;
+  font-size: 11px; font-weight: 800; letter-spacing: .02em;
+  border-radius: 999px; width: max-content;
+  color: #fff; background: var(--c);
+}
+.palette-search-cat:first-child { margin-top: 0; }
+.palette-empty {
+  font-size: 12.5px; line-height: 1.5; color: #6b7280;
+  background: #f8f9fd; border: 1px dashed var(--line, #e5e7eb);
+  border-radius: 12px; padding: 12px 14px; max-width: 230px;
+}
+.palette-empty b { color: #374151; }
 .make-var {
   width: 100%; padding: 10px 12px; border-radius: 12px;
   border: 1.5px dashed #f0a44a; background: #fff7ed; color: #c2410c;

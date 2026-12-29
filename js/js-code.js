@@ -50,10 +50,11 @@
     looks_cleareffects: 'clearEffects', looks_front: 'goToFrontLayer', looks_back: 'goToBackLayer',
     looks_goforward: 'goForwardLayers', looks_gobackward: 'goBackwardLayers',
     looks_costumenumber: 'costumeNumber', looks_costumename: 'costumeName', looks_backdropnumber: 'backdropNumber', looks_backdropname: 'backdropName',
-    looks_size: 'size',
+    looks_size: 'size', looks_fadeout: 'fadeOut', looks_fadein: 'fadeIn', looks_fade: 'fadeDarkness',
     // Sound
     sound_play: 'startSound', sound_stopallsounds: 'stopAllSounds', sound_playnote: 'playNote', sound_setvolume: 'setVolume',
     sound_changevolume: 'changeVolumeBy', sound_volume: 'volume',
+    sound_playwait: 'startSoundUntilDone', sound_settempo: 'setTempo', sound_tempo: 'tempo', sound_playnotewait: 'playNoteUntilDone',
     // Events
     events_whenflagclicked: 'whenFlagClicked', events_whenkeypressed: 'whenKeyPressed', events_whenclicked: 'whenClicked',
     events_whenbroadcast: 'whenIReceive', events_broadcast: 'broadcast', events_broadcastwait: 'broadcastAndWait',
@@ -61,6 +62,7 @@
     // Control
     control_wait: 'wait', control_repeat: 'repeat', control_forever: 'forever', control_warp: 'runWithoutScreenRefresh', control_if: 'if', control_if_else: 'if',
     control_setfps: 'setStageSpeed', control_freeze: 'freezeEverything', control_frozen: 'frozen', control_clone_limit: 'setCloneLimit',
+    control_delete_clones: 'deleteAllClones',
     control_wait_until: 'waitUntil', control_repeat_until: 'repeatUntil', control_stop: 'stop',
     control_when_clone: 'whenStartAsClone', control_create_clone: 'createClone', control_delete_clone: 'deleteThisClone',
     // Sensing
@@ -79,7 +81,7 @@
     // Lists
     lists_append: 'listAdd', lists_delete: 'listDelete', lists_insert: 'listInsert', lists_setitem: 'listSetItem',
     lists_clearall: 'listClear', lists_item: 'listItem', lists_len: 'listLength', lists_has: 'listContains', lists_index: 'listIndexOf',
-    lists_join: 'joinList', lists_last: 'listLast', lists_sum: 'listSum', lists_sort: 'sortList', lists_reverse: 'reverseList',
+    lists_join: 'joinList', lists_last: 'listLast', lists_sum: 'listSum', lists_sort: 'sortList', lists_reverse: 'reverseList', lists_split: 'splitToList',
     lists_show: 'showList', lists_hide: 'hideList',
     // Pen
     pen_clear: 'eraseAll', pen_down: 'penDown', pen_up: 'penUp', pen_setcolor: 'setPenColor', pen_setpenhex: 'setPenColorValue',

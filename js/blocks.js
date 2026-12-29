@@ -213,6 +213,9 @@
     { type: 'looks_backdropnumber', cat: 'looks', shape: 'reporter', text: 'backdrop number' },
     { type: 'looks_backdropname', cat: 'looks', shape: 'reporter', text: 'backdrop name' },
     { type: 'looks_size', cat: 'looks', shape: 'reporter', text: 'size %' },
+    { type: 'looks_fadeout', cat: 'looks', shape: 'stack', text: 'fade out over %SECS seconds', inputs: { SECS: { kind: 'number', default: 0.5 } } },
+    { type: 'looks_fadein', cat: 'looks', shape: 'stack', text: 'fade in over %SECS seconds', inputs: { SECS: { kind: 'number', default: 0.5 } } },
+    { type: 'looks_fade', cat: 'looks', shape: 'reporter', text: 'fade darkness %' },
 
     // ---------------- Sound
     { type: 'sound_play', cat: 'sound', shape: 'stack', text: 'start sound [SOUND]', fields: { SOUND: { from: 'sounds' } } },
@@ -221,6 +224,10 @@
     { type: 'sound_setvolume', cat: 'sound', shape: 'stack', text: 'set volume to %VOLUME %', inputs: { VOLUME: { kind: 'number', default: 100 } } },
     { type: 'sound_changevolume', cat: 'sound', shape: 'stack', text: 'change volume by %DELTA', inputs: { DELTA: { kind: 'number', default: -10 } } },
     { type: 'sound_volume', cat: 'sound', shape: 'reporter', text: 'volume %' },
+    { type: 'sound_playwait', cat: 'sound', shape: 'stack', text: 'start sound [SOUND] until done', fields: { SOUND: { from: 'sounds', default: 'pop' } } },
+    { type: 'sound_settempo', cat: 'sound', shape: 'stack', text: 'set tempo to %BPM BPM', inputs: { BPM: { kind: 'number', default: 120 } } },
+    { type: 'sound_tempo', cat: 'sound', shape: 'reporter', text: 'tempo (BPM)' },
+    { type: 'sound_playnotewait', cat: 'sound', shape: 'stack', text: 'play note %NOTE for %BEATS beats and wait', inputs: { NOTE: { kind: 'number', default: 60 }, BEATS: { kind: 'number', default: 0.5 } } },
 
     // ---------------- Events
     { type: 'events_whenflagclicked', cat: 'events', shape: 'hat', text: 'when 🏁 clicked' },
@@ -247,6 +254,7 @@
     { type: 'control_stop', cat: 'control', shape: 'cap', text: 'stop [TARGET]', fields: { TARGET: { from: 'stop' } } },
     { type: 'control_when_clone', cat: 'control', shape: 'hat', text: 'when I start as a clone' },
     { type: 'control_create_clone', cat: 'control', shape: 'stack', text: 'create clone of [TARGET]', fields: { TARGET: { from: 'clones', default: '_myself_' } } },
+    { type: 'control_delete_clones', cat: 'control', shape: 'stack', text: 'delete all clones' },
     { type: 'control_delete_clone', cat: 'control', shape: 'cap', text: 'delete this clone' },
 
     // ---------------- Sensing
@@ -307,6 +315,7 @@
     { type: 'lists_sum', cat: 'lists', shape: 'reporter', text: 'sum of [LIST]', fields: { LIST: { from: 'lists', allowNew: true } } },
     { type: 'lists_sort', cat: 'lists', shape: 'stack', text: 'sort [LIST]', fields: { LIST: { from: 'lists', allowNew: true } } },
     { type: 'lists_reverse', cat: 'lists', shape: 'stack', text: 'reverse [LIST]', fields: { LIST: { from: 'lists', allowNew: true } } },
+    { type: 'lists_split', cat: 'lists', shape: 'stack', text: 'split %TEXT by %SEP into [LIST]', inputs: { TEXT: { kind: 'text', default: 'a,b,c' }, SEP: { kind: 'text', default: ',' } }, fields: { LIST: { from: 'lists', allowNew: true } } },
     { type: 'lists_show', cat: 'lists', shape: 'stack', text: 'show list [LIST]', fields: { LIST: { from: 'lists', allowNew: true } } },
     { type: 'lists_hide', cat: 'lists', shape: 'stack', text: 'hide list [LIST]', fields: { LIST: { from: 'lists', allowNew: true } } },
 

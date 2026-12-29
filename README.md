@@ -5,7 +5,7 @@ A Scratch-style 2D block-coding studio: snap blocks together, run your game on t
 | Page | What it does |
 | --- | --- |
 | `index.html` | Home + **Community games** gallery (search, play, remix). |
-| `editor.html` | The block editor: palette, workspace, stage, sprites, Painter, Asset Store, publishing, AI widget. |
+| `editor.html` | The block editor: searchable palette, workspace, stage, sprites, Painter, Asset Store, publishing, AI widget. |
 | `play.html?id=<slug>` | Full-screen player for a published game (`?embed=1` for iframes). |
 | `owner.html` | **Owner panel** (served by the included Node server): every account, AI credits, published games. |
 
@@ -163,7 +163,16 @@ node server/test-js-code.js
 * **Live debugger extras**: the 📊 panel now also counts project scripts and blocks (including nested reporters), shows the clone limit, and displays `❄ frozen` during hit-stop.
 * All of these work from blocks, the JavaScript view (`setStageSpeed`, `freezeEverything`, `frozen`, `setCloneLimit`, `cloneCount`, `pointTowardsXY`, `size`, `setPenColorRGB`, `changePenHueBy`, `joinList`, `listLast`, `listSum`, `sortList`, `reverseList`) and the AI builder (`setfps`, `freeze`, `frozen`, `clonelimit`, `clonecount`, `pointtowardsxy`, `size`, `setpenrgb`, `changehue`, `joinlist`, `last`, `sum`, `sort`, `reverselist`).
 
-The block language now has **191 blocks** (up from 153 before the speed and toolbox batches).
+### Palette search, screen fades, tempo & musical waits, split lists, delete all clones
+
+* **🔎 Palette search (editor).** A search box now sits at the top of the block palette. Type to search **every category at once** — results are grouped under coloured category headers and the info line shows how many blocks match. It matches block labels, template text, category names, the JavaScript function name and the AI builder alias, and every word you type must match (so “fade out”, “list sort”, “pen rgb”, “clone count” all narrow down exactly). Press **`/`** in the Blocks tab to jump to the box, **Esc** clears it and returns to browsing, and clicking any category button also clears the search. Drag results into the workspace like normal blocks.
+* **Screen fades (Looks):** `fade out over %SECS seconds` and `fade in over %SECS seconds` smoothly fade the whole stage to black and back — blocking animations, so the next block (or next scene) starts exactly when the fade finishes. `fade darkness %` (0–100) reports how dark the overlay currently is. Washes are drawn over sprites, monitors and pen, and reset on 🏁 / stop. JS: `fadeOut(secs)`, `fadeIn(secs)`, `fadeDarkness()`. AI: `["fadeout",0.4]`, `["fadein",0.4]`, `["fade"]`.
+* **Tempo & blocking sound waits (Sound):** `set tempo to %BPM BPM` (20–400, default 120; `setTempo` / `["settempo",140]`), `tempo (BPM)` reporter (`tempo()` / `["tempo"]`), `start sound [SOUND] until done` (`startSoundUntilDone` / `["playwait","coin"]`) which waits for the whole preset sound to finish, and `play note %NOTE for %BEATS beats and wait` (`playNoteUntilDone` / `["playnotewait",60,0.5]`). Notes and beat waits follow the tempo — one beat is `60 / BPM` seconds, and the classic `play note for beats` also uses it. Tempo resets to 120 on 🏁.
+* **Split text (Lists):** `split %TEXT by %SEP into [LIST]` fills a list from text — `"a,b,c"` by `,` gives three items, an empty separator splits into characters (emoji safe), empty text gives an empty list and a missing separator keeps the whole text. Works with `join`, `sum`, `sort` and the rest of the list tools. JS: `splitToList(text, sep, "list")`. AI: `["split","a,b,c",",","items"]`.
+* **Delete all clones (Control):** `delete all clones` removes every clone of every sprite in one block while keeping originals and the running script — ideal for “game over”, level resets and scene changes. JS: `deleteAllClones()`. AI: `["delete_clones"]`.
+* All new blocks work in blocks, JavaScript view and the AI builder; the AI system prompt was updated with the new aliases and recipes.
+
+The block language now has **200 blocks** (up from 153 before the speed and toolbox batches).
 
 ---
 
@@ -302,7 +311,7 @@ server/keys.json         YOUR secrets (git-ignored, never ship)
 server/data/             ledger + local data (git-ignored)
 server/test-ai-code.js   compiler unit tests
 server/test-js-code.js   JavaScript view unit tests (blocks <-> JavaScript round-trips)
-server/test-runtime-extra.js runtime tests (Turbo/FPS cap, warp, hit-stop, clone limit, colour tools, list tools, ask/answer, time, layers, pen extras, monitors, animation reporters, JS/AI round-trips)
+server/test-runtime-extra.js runtime tests (Turbo/FPS cap, warp, hit-stop, clone limit/delete-all, colour tools, list tools/split, fades, tempo/sound waits, ask/answer, time, layers, pen extras, monitors, animation reporters, JS/AI round-trips)
 Dockerfile               Railway image (site + server), secrets come from env at runtime
 .dockerignore            keeps secrets/local data/README out of the image
 .railwayignore           keeps secrets/local data/static mirror out of railway up

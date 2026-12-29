@@ -215,6 +215,8 @@
       this.stageFps = 60;
       this.cloneLimit = MAX_CLONES;
       this.freezeUntil = 0;
+      this.tempo = 120;
+      this.fadeAlpha = 0;
       this.monitors = { vars: {}, lists: {} };
       this._simOffset = 0;       // extra simulated ms added by Turbo mode
       this._lastFrameTs = 0;
@@ -245,6 +247,8 @@
       this.stageFps = normalizeFps(this.project.stage && this.project.stage.fps);
       this.cloneLimit = normalizeCloneLimit(this.project.stage && this.project.stage.cloneLimit);
       this.freezeUntil = 0;
+      this.tempo = 120;
+      this.fadeAlpha = 0;
       this._simOffset = 0;
       this._lastFrameTs = 0;
       this.answer = '';
@@ -377,6 +381,7 @@
       this.shakeUntil = 0;
       this.flash = null;
       this.freezeUntil = 0;
+      this.tempo = 120;
       this.timerStart = this.now;
       this.lastStep = 0;
       this.liveSprites().forEach(sp => {
@@ -393,6 +398,7 @@
       this.threads.forEach(t => { t.dead = true; });
       this.threads = [];
       this.freezeUntil = 0;
+      this.fadeAlpha = 0;
       this.flagClicked = false; // stopped: key / click / touch / broadcast hats wait for the next 🏁
       if (this.sprites) {
         // Speech bubbles stay on screen (so a final "Game over!" can be read); resetSprites clears them on 🏁.
@@ -869,6 +875,8 @@
           return b ? b.name : String(cur || '');
         }
         case 'sound_volume': return Math.round(clamp(this.volume, 0, 1) * 100);
+        case 'sound_tempo': return Math.round(this.tempo || 120);
+        case 'looks_fade': return Math.round(clamp(this.fadeAlpha || 0, 0, 1) * 100);
         case 'anim_isplaying': return !!(sp && sp.anim);
         case 'anim_frame': return (sp && sp.anim && sp.anim.frame >= 0) ? sp.anim.frame + 1 : 0;
 
@@ -1168,6 +1176,21 @@
         }
         case 'looks_goforward': this.moveLayers(sp, Math.abs(toNum(E('NUM')))); return;
         case 'looks_gobackward': this.moveLayers(sp, -Math.abs(toNum(E('NUM')))); return;
+        case 'looks_fadeout': case 'looks_fadein': {
+          const target = block.type === 'looks_fadein' ? 0 : 1;
+          const from = clamp(this.fadeAlpha || 0, 0, 1);
+          const dur = Math.max(0, toNum(E('SECS'))) * 1000;
+          if (dur <= 0 || from === target) { this.fadeAlpha = target; return; }
+          const start = this.now;
+          while (!thread.dead) {
+            const t = clamp((this.now - start) / dur, 0, 1);
+            this.fadeAlpha = from + (target - from) * t;
+            if (t >= 1) break;
+            yield;
+          }
+          this.fadeAlpha = target;
+          return;
+        }
         case 'looks_setsize': sp.size = clamp(toNum(E('SIZE')), 1, 2000); return;
         case 'looks_changesize': sp.size = clamp(sp.size + toNum(E('CHANGE')), 1, 2000); return;
         case 'looks_show': sp.visible = true; return;
@@ -1188,6 +1211,19 @@
         case 'sound_playnote': this.playNote(toNum(E('NOTE')), toNum(E('BEATS'))); return;
         case 'sound_setvolume': this.volume = clamp(toNum(E('VOLUME')), 0, 100) / 100; return;
         case 'sound_changevolume': this.volume = clamp(this.volume * 100 + toNum(E('DELTA')), 0, 100) / 100; return;
+        case 'sound_settempo': this.tempo = clamp(toNum(E('BPM')), 20, 400); return;
+        case 'sound_playwait': {
+          const name = f.SOUND || 'pop';
+          this.playSound(name);
+          yield { wait: Math.max(0.05, this.soundDuration(name)) };
+          return;
+        }
+        case 'sound_playnotewait': {
+          const beats = toNum(E('BEATS'));
+          this.playNote(toNum(E('NOTE')), beats);
+          yield { wait: Math.max(0.05, beats * 60 / (this.tempo || 120)) };
+          return;
+        }
 
         // ---- Events
         case 'events_broadcast': this.startHats('broadcast', f.MSG); return;
@@ -1281,6 +1317,10 @@
           thread.dead = true;
           return;
         }
+        case 'control_delete_clones': {
+          Object.keys(this.sprites || {}).forEach(id => { const it = this.sprites[id]; if (it && it.isClone) this.deleteClone(it); });
+          return;
+        }
         case 'control_setfps': this.setFps(toNum(E('FPS'))); return;
         case 'control_freeze': {
           const secs = clamp(toNum(E('SECS')), 0, 60);
@@ -1358,6 +1398,15 @@
           return;
         }
         case 'lists_reverse': this.listArr(f.LIST).reverse(); return;
+        case 'lists_split': {
+          const text = toStr(E('TEXT')), sep = toStr(E('SEP'));
+          let arr;
+          if (text === '') arr = [];
+          else if (sep === '') arr = Array.from(text);
+          else arr = text.split(sep);
+          this.lists[f.LIST] = arr.slice(0, 5000);
+          return;
+        }
         case 'lists_show': this.monitors.lists[f.LIST] = true; return;
         case 'lists_hide': this.monitors.lists[f.LIST] = false; return;
 
@@ -1604,7 +1653,7 @@
         const ctx = this._audio();
         if (!ctx) return;
         const n = clamp(toNum(note), 0, 127);
-        const dur = Math.max(0.05, toNum(beats) * 0.5);
+        const dur = Math.max(0.05, toNum(beats) * 60 / (this.tempo || 120));
         const freq = 440 * Math.pow(2, (n - 69) / 12);
         const t0 = ctx.currentTime + 0.01;
         const osc = ctx.createOscillator();
@@ -1626,6 +1675,14 @@
     stopSounds() {
       this.activeAudio.forEach(osc => { try { osc.stop(); } catch (e) { /* */ } });
       this.activeAudio.clear();
+    }
+
+    /** Length in seconds of a named sound preset (for "start sound until done"). */
+    soundDuration(name) {
+      const notes = SOUND_PRESETS[name] || SOUND_PRESETS.pop;
+      let end = 0;
+      notes.forEach(n => { end = Math.max(end, toNum(n[0]) + toNum(n[2])); });
+      return end;
     }
 
     // ---- rendering ------------------------------------------------------------
@@ -1670,6 +1727,12 @@
         const alpha = clamp((this.flash.until - this.now) / 220, 0, 1) * 0.65;
         ctx.globalAlpha = alpha;
         ctx.fillStyle = this.flash.color;
+        ctx.fillRect(0, 0, W, H);
+        ctx.globalAlpha = 1;
+      }
+      if (this.fadeAlpha > 0.001) {
+        ctx.globalAlpha = clamp(this.fadeAlpha, 0, 1);
+        ctx.fillStyle = '#000000';
         ctx.fillRect(0, 0, W, H);
         ctx.globalAlpha = 1;
       }
