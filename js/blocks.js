@@ -205,12 +205,20 @@
     { type: 'looks_cleareffects', cat: 'looks', shape: 'stack', text: 'clear graphic effects' },
     { type: 'looks_front', cat: 'looks', shape: 'stack', text: 'go to front layer' },
     { type: 'looks_back', cat: 'looks', shape: 'stack', text: 'go to back layer' },
+    { type: 'looks_goforward', cat: 'looks', shape: 'stack', text: 'go forward %NUM layers', inputs: { NUM: { kind: 'number', default: 1 } } },
+    { type: 'looks_gobackward', cat: 'looks', shape: 'stack', text: 'go backward %NUM layers', inputs: { NUM: { kind: 'number', default: 1 } } },
+    { type: 'looks_costumenumber', cat: 'looks', shape: 'reporter', text: 'costume number' },
+    { type: 'looks_costumename', cat: 'looks', shape: 'reporter', text: 'costume name' },
+    { type: 'looks_backdropnumber', cat: 'looks', shape: 'reporter', text: 'backdrop number' },
+    { type: 'looks_backdropname', cat: 'looks', shape: 'reporter', text: 'backdrop name' },
 
     // ---------------- Sound
     { type: 'sound_play', cat: 'sound', shape: 'stack', text: 'start sound [SOUND]', fields: { SOUND: { from: 'sounds' } } },
     { type: 'sound_stopallsounds', cat: 'sound', shape: 'stack', text: 'stop all sounds' },
     { type: 'sound_playnote', cat: 'sound', shape: 'stack', text: 'play note %NOTE for %BEATS beats', inputs: { NOTE: { kind: 'number', default: 60 }, BEATS: { kind: 'number', default: 0.5 } } },
     { type: 'sound_setvolume', cat: 'sound', shape: 'stack', text: 'set volume to %VOLUME %', inputs: { VOLUME: { kind: 'number', default: 100 } } },
+    { type: 'sound_changevolume', cat: 'sound', shape: 'stack', text: 'change volume by %DELTA', inputs: { DELTA: { kind: 'number', default: -10 } } },
+    { type: 'sound_volume', cat: 'sound', shape: 'reporter', text: 'volume %' },
 
     // ---------------- Events
     { type: 'events_whenflagclicked', cat: 'events', shape: 'hat', text: 'when 🏁 clicked' },
@@ -225,6 +233,7 @@
     { type: 'control_wait', cat: 'control', shape: 'stack', text: 'wait %SECS seconds', inputs: { SECS: { kind: 'number', default: 1 } } },
     { type: 'control_repeat', cat: 'control', shape: 'stack', text: 'repeat %TIMES', inputs: { TIMES: { kind: 'number', default: 10 } }, body: ['body'] },
     { type: 'control_forever', cat: 'control', shape: 'cap', text: 'forever', body: ['body'] },
+    { type: 'control_warp', cat: 'control', shape: 'stack', text: 'run without screen refresh', body: ['body'] },
     { type: 'control_if', cat: 'control', shape: 'stack', text: 'if %COND then', inputs: { COND: { kind: 'boolean' } }, body: ['body'] },
     { type: 'control_if_else', cat: 'control', shape: 'stack', text: 'if %COND then', inputs: { COND: { kind: 'boolean' } }, body: ['body', 'else'] },
     { type: 'control_wait_until', cat: 'control', shape: 'stack', text: 'wait until %COND', inputs: { COND: { kind: 'boolean' } } },
@@ -243,6 +252,11 @@
     { type: 'sensing_mousey', cat: 'sensing', shape: 'reporter', text: 'mouse y' },
     { type: 'sensing_timer', cat: 'sensing', shape: 'reporter', text: 'timer' },
     { type: 'sensing_resettimer', cat: 'sensing', shape: 'stack', text: 'reset timer' },
+    { type: 'sensing_ask', cat: 'sensing', shape: 'stack', text: 'ask %QUESTION and wait', inputs: { QUESTION: { kind: 'text', default: 'What is your name?' } } },
+    { type: 'sensing_answer', cat: 'sensing', shape: 'reporter', text: 'answer' },
+    { type: 'sensing_current', cat: 'sensing', shape: 'reporter', text: 'current [TYPE]', fields: { TYPE: { from: 'currenttime', default: 'year' } } },
+    { type: 'sensing_fps', cat: 'sensing', shape: 'reporter', text: 'frames per second' },
+    { type: 'sensing_frametime', cat: 'sensing', shape: 'reporter', text: 'frame time (ms)' },
 
     // ---------------- Operators
     { type: 'operator_add', cat: 'operators', shape: 'reporter', text: '%A + %B', inputs: { A: { kind: 'number', default: 0 }, B: { kind: 'number', default: 0 } } },
@@ -268,6 +282,8 @@
     { type: 'variables_set', cat: 'variables', shape: 'stack', text: 'set [VAR] to %VALUE', inputs: { VALUE: { kind: 'text', default: '0' } }, fields: { VAR: { from: 'variables', allowNew: true } } },
     { type: 'variables_change', cat: 'variables', shape: 'stack', text: 'change [VAR] by %VALUE', inputs: { VALUE: { kind: 'number', default: 1 } }, fields: { VAR: { from: 'variables', allowNew: true } } },
     { type: 'variables_get', cat: 'variables', shape: 'reporter', text: '[VAR]', fields: { VAR: { from: 'variables', allowNew: true } } },
+    { type: 'variables_show', cat: 'variables', shape: 'stack', text: 'show variable [VAR]', fields: { VAR: { from: 'variables', allowNew: true } } },
+    { type: 'variables_hide', cat: 'variables', shape: 'stack', text: 'hide variable [VAR]', fields: { VAR: { from: 'variables', allowNew: true } } },
 
     // ---------------- Lists
     { type: 'lists_append', cat: 'lists', shape: 'stack', text: 'add %VALUE to [LIST]', inputs: { VALUE: { kind: 'text', default: 'thing' } }, fields: { LIST: { from: 'lists', allowNew: true } } },
@@ -279,6 +295,8 @@
     { type: 'lists_len', cat: 'lists', shape: 'reporter', text: 'length of [LIST]', fields: { LIST: { from: 'lists', allowNew: true } } },
     { type: 'lists_has', cat: 'lists', shape: 'boolean', text: '[LIST] contains %VALUE ?', inputs: { VALUE: { kind: 'text', default: 'thing' } }, fields: { LIST: { from: 'lists', allowNew: true } } },
     { type: 'lists_index', cat: 'lists', shape: 'reporter', text: 'item # of %VALUE in [LIST]', inputs: { VALUE: { kind: 'text', default: 'thing' } }, fields: { LIST: { from: 'lists', allowNew: true } } },
+    { type: 'lists_show', cat: 'lists', shape: 'stack', text: 'show list [LIST]', fields: { LIST: { from: 'lists', allowNew: true } } },
+    { type: 'lists_hide', cat: 'lists', shape: 'stack', text: 'hide list [LIST]', fields: { LIST: { from: 'lists', allowNew: true } } },
 
     // ---------------- Text (easy text on stage + text helpers) ----------------
     { type: 'text_show', cat: 'text', shape: 'stack', level: 'easy', text: 'show text %TEXT at x %X y %Y', inputs: { TEXT: { kind: 'text', default: 'Hello!' }, X: { kind: 'number', default: 0 }, Y: { kind: 'number', default: 80 } } },
@@ -295,13 +313,19 @@
     { type: 'anim_play', cat: 'anim', shape: 'stack', text: 'play animation [ANIM] [MODE]', fields: { ANIM: { from: 'animations' }, MODE: { from: 'animmodes', default: 'auto' } } },
     { type: 'anim_stop', cat: 'anim', shape: 'stack', text: 'stop animation' },
     { type: 'anim_whenend', cat: 'anim', shape: 'hat', text: 'when animation finishes' },
+    { type: 'anim_isplaying', cat: 'anim', shape: 'boolean', text: 'animation playing?' },
+    { type: 'anim_frame', cat: 'anim', shape: 'reporter', text: 'current animation frame' },
 
     // ---------------- Pen
     { type: 'pen_clear', cat: 'pen', shape: 'stack', text: 'erase all' },
     { type: 'pen_down', cat: 'pen', shape: 'stack', text: 'pen down' },
     { type: 'pen_up', cat: 'pen', shape: 'stack', text: 'pen up' },
     { type: 'pen_setcolor', cat: 'pen', shape: 'stack', text: 'set pen color to [COLOR]', fields: { COLOR: { kind: 'color', default: PALETTE_DEFAULT } } },
+    { type: 'pen_setpenhex', cat: 'pen', shape: 'stack', text: 'set pen color to %COLOR', inputs: { COLOR: { kind: 'text', default: '#3b82f6' } } },
     { type: 'pen_setsize', cat: 'pen', shape: 'stack', text: 'set pen size to %SIZE', inputs: { SIZE: { kind: 'number', default: 3 } } },
+    { type: 'pen_changepensize', cat: 'pen', shape: 'stack', text: 'change pen size by %DELTA', inputs: { DELTA: { kind: 'number', default: 1 } } },
+    { type: 'pen_settransparency', cat: 'pen', shape: 'stack', text: 'set pen transparency to %VALUE %', inputs: { VALUE: { kind: 'number', default: 0 } } },
+    { type: 'pen_changetransparency', cat: 'pen', shape: 'stack', text: 'change pen transparency by %VALUE %', inputs: { VALUE: { kind: 'number', default: 10 } } },
     { type: 'pen_stamp', cat: 'pen', shape: 'stack', text: 'stamp' },
 
     // ---------------- Arcade (MakeCode-Arcade-style physics) ----------------
@@ -388,6 +412,11 @@
     { v: '#ffffff', l: '⚪ white' }, { v: '#ef4444', l: '🔴 red' }, { v: '#facc15', l: '🟡 yellow' },
     { v: '#22c55e', l: '🟢 green' }, { v: '#38bdf8', l: '🔵 blue' }, { v: '#a855f7', l: '🟣 purple' }
   ];
+  const CURRENT_TIME = [
+    { v: 'year', l: 'year' }, { v: 'month', l: 'month' }, { v: 'date', l: 'date' },
+    { v: 'dayofweek', l: 'day of week' }, { v: 'hour', l: 'hour' }, { v: 'minute', l: 'minute' },
+    { v: 'second', l: 'second' }, { v: 'days2000', l: 'days since 2000' }
+  ];
 
   function projectAssets(project, kind) {
     const list = (project && Array.isArray(project.assets)) ? project.assets : [];
@@ -438,6 +467,7 @@
     if (from === 'mathops') return MATH_OPS;
     if (from === 'bitops') return BIT_OPS;
     if (from === 'flashcolors') return FLASH_COLORS;
+    if (from === 'currenttime') return CURRENT_TIME;
     if (from === 'sounds') return SOUNDS.map(s => ({ v: s.id, l: s.name }));
     if (from === 'effects') return [{ v: 'ghost', l: 'ghost' }, { v: 'brightness', l: 'brightness' }];
     if (from === 'stop') return [{ v: 'all', l: 'all' }, { v: 'this', l: 'this script' }, { v: 'others', l: 'other scripts' }];

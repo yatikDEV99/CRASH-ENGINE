@@ -62,6 +62,16 @@
 
   function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
 
+  /** Stage speed: 0 = Turbo (many logic steps per screen frame), else 10–240 fps (default 60). */
+  function normalizeFps(v) {
+    if (v === undefined || v === null || v === '') return 60;
+    const n = Number(v);
+    if (!isFinite(n)) return 60;
+    const r = Math.round(n);
+    if (r <= 0) return 0;
+    return clamp(r, 10, 240);
+  }
+
   function normalizeDirection(d) {
     let r = ((d + 180) % 360 + 360) % 360 - 180;
     if (r === -180) r = 180;
@@ -136,12 +146,22 @@
       this.settings = {};
       this.lists = {};
       this.volume = 1;
+      this.answer = '';
       this.shakeUntil = 0;
       this.flash = null;
       this.lastStep = 0;
       this.sprites = {};
       this.defs = {};
       this.spriteOrder = [];
+      this.stageFps = 60;
+      this.monitors = { vars: {}, lists: {} };
+      this._simOffset = 0;       // extra simulated ms added by Turbo mode
+      this._lastFrameTs = 0;
+      this._statsStart = 0;
+      this._statsFrames = 0;
+      this._statsSteps = 0;
+      this._measuredFps = 0;
+      this._measuredSteps = 0;
       this._loop = this._loop.bind(this);
 
       this._bindInput();
@@ -161,6 +181,15 @@
     load(project) {
       this.stopAll();
       this.project = project || {};
+      this.stageFps = normalizeFps(this.project.stage && this.project.stage.fps);
+      this._simOffset = 0;
+      this._lastFrameTs = 0;
+      this.answer = '';
+      const mon = (this.project.stage && this.project.stage.monitors) || {};
+      this.monitors = {
+        vars: Object.assign({}, mon.vars && typeof mon.vars === 'object' ? mon.vars : {}),
+        lists: Object.assign({}, mon.lists && typeof mon.lists === 'object' ? mon.lists : {})
+      };
       this.vars = {};
       (this.project.variables || []).forEach(v => { this.vars[v.id] = v.value; });
       this.lists = {};
@@ -245,7 +274,7 @@
         bubble: null,
         anim: null,
         stageText: null,
-        penDown: false, penColor: '#3b82f6', penSize: 3,
+        penDown: false, penColor: '#3b82f6', penSize: 3, penAlpha: 1,
         // Arcade physics state
         vx: 0, vy: 0,
         gravity: 1, jumpPower: 420, groundY: -140, onGround: false,
@@ -427,7 +456,7 @@
       sp.direction = parent.direction; sp.size = parent.size;
       sp.visible = parent.visible; sp.costume = parent.costume;
       sp.ghost = parent.ghost; sp.brightness = parent.brightness;
-      sp.penColor = parent.penColor; sp.penSize = parent.penSize;
+      sp.penColor = parent.penColor; sp.penSize = parent.penSize; sp.penAlpha = parent.penAlpha;
       sp.gravity = parent.gravity; sp.jumpPower = parent.jumpPower; sp.groundY = parent.groundY;
       sp.lives = parent.lives;
       this.spriteOrder.push(id);
@@ -443,11 +472,93 @@
       if (i >= 0) this.spriteOrder.splice(i, 1);
     }
 
+    /** Change the stage speed at runtime (0 = Turbo). Returns the normalized value. */
+    setFps(fps) {
+      this.stageFps = normalizeFps(fps);
+      this._lastFrameTs = 0;
+      this._statsStart = 0;
+      this._statsFrames = 0;
+      this._statsSteps = 0;
+      this._measuredFps = 0;
+      this._measuredSteps = 0;
+      return this.stageFps;
+    }
+
+    /** Live performance snapshot for the debugger overlay. */
+    getStats() {
+      let clones = 0;
+      if (this.sprites) Object.keys(this.sprites).forEach(id => { if (this.sprites[id] && this.sprites[id].isClone) clones++; });
+      return {
+        fps: Math.round(this._measuredFps * 10) / 10,
+        stepsPerSecond: this._measuredSteps,
+        targetFps: this.stageFps,
+        turbo: this.stageFps === 0,
+        threads: this.threads ? this.threads.length : 0,
+        clones: clones,
+        sprites: this.spriteOrder ? this.spriteOrder.length : 0,
+        running: !!this.flagClicked
+      };
+    }
+
+    _hasMovingSprites() {
+      if (!this.flagClicked || !this.sprites) return false;
+      for (const id of this.spriteOrder) {
+        const sp = this.sprites[id];
+        if (!sp) continue;
+        if (Math.abs(toNum(sp.vx)) > 0.001 || Math.abs(toNum(sp.vy)) > 0.001) return true;
+      }
+      return false;
+    }
+
+    _recordStats(ts, steps) {
+      if (!this._statsStart) this._statsStart = ts;
+      this._statsFrames++;
+      this._statsSteps += steps;
+      const el = ts - this._statsStart;
+      if (el >= 500) {
+        this._measuredFps = Math.round(this._statsFrames * 1000 / el * 10) / 10;
+        this._measuredSteps = Math.round(this._statsSteps * 1000 / el);
+        this._statsStart = ts;
+        this._statsFrames = 0;
+        this._statsSteps = 0;
+      }
+    }
+
     _loop(ts) {
       if (this.destroyed) return;
-      this.now = ts;
-      this._step();
+      let steps = 0;
+      if (this.stageFps > 0) {
+        // Frame-rate cap: skip this animation frame until enough time has passed.
+        const interval = 1000 / this.stageFps;
+        if (this._lastFrameTs && ts - this._lastFrameTs < interval - 0.75) {
+          this._raf = requestAnimationFrame(this._loop);
+          return;
+        }
+        this._lastFrameTs = ts;
+        this.now = ts + this._simOffset;
+        this._step();
+        steps = 1;
+      } else {
+        // Turbo mode: keep stepping logic inside a small time budget for each screen frame.
+        this._lastFrameTs = 0;
+        const stepMs = 1000 / 60, budgetMs = 8, maxSub = 12;
+        const clock = () => (global.performance && typeof global.performance.now === 'function') ? global.performance.now() : Date.now();
+        const hardStart = clock();
+        this.now = ts + this._simOffset;
+        this._step();
+        steps = 1;
+        while (steps < maxSub) {
+          if (!this.threads.length && !this._hasMovingSprites()) break;
+          if (clock() - hardStart >= budgetMs) break;
+          this._simOffset += stepMs;
+          this.now = ts + this._simOffset;
+          this._step();
+          steps++;
+        }
+        this.now = ts + this._simOffset;
+      }
       this.render();
+      this._recordStats(ts, steps);
       this._raf = requestAnimationFrame(this._loop);
     }
 
@@ -608,6 +719,47 @@
         case 'sensing_timer': return Math.round((this.now - this.timerStart) / 10) / 100;
         case 'sensing_touching': return sp ? this.isTouching(sp, f.TARGET) : false;
         case 'sensing_distanceto': return sp ? Math.round(this.distanceTo(sp, f.TARGET) * 100) / 100 : 0;
+        case 'sensing_answer': return this.answer;
+        case 'sensing_current': {
+          const d = new Date();
+          switch (f.TYPE) {
+            case 'year': return d.getFullYear();
+            case 'month': return d.getMonth() + 1;
+            case 'date': return d.getDate();
+            case 'dayofweek': return d.getDay() + 1;
+            case 'hour': return d.getHours();
+            case 'minute': return d.getMinutes();
+            case 'second': return d.getSeconds();
+            case 'days2000': return Math.floor((Date.now() - Date.UTC(2000, 0, 1)) / 86400000);
+            default: return 0;
+          }
+        }
+        case 'sensing_fps': return this._measuredFps > 0 ? Math.round(this._measuredFps) : 0;
+        case 'sensing_frametime': return this._measuredFps > 0 ? Math.round(10000 / this._measuredFps) / 10 : 0;
+
+        case 'looks_costumenumber': {
+          if (!sp) return 0;
+          const i = this.costumeCycle().indexOf(sp.costume);
+          return i + 1;
+        }
+        case 'looks_costumename': {
+          if (!sp) return '';
+          if (isAssetRef(sp.costume)) { const m = this.assetMeta(sp.costume.slice(6)); return m ? String(m.name || 'costume') : 'costume'; }
+          return String(sp.costume || '');
+        }
+        case 'looks_backdropnumber': {
+          const i = this.backdropCycle().indexOf(this.currentBackdrop());
+          return i + 1;
+        }
+        case 'looks_backdropname': {
+          const cur = this.currentBackdrop();
+          if (isAssetRef(cur)) { const m = this.assetMeta(cur.slice(6)); return m ? String(m.name || 'backdrop') : 'backdrop'; }
+          const b = (global.BACKDROPS || []).find(x => x.id === cur);
+          return b ? b.name : String(cur || '');
+        }
+        case 'sound_volume': return Math.round(clamp(this.volume, 0, 1) * 100);
+        case 'anim_isplaying': return !!(sp && sp.anim);
+        case 'anim_frame': return (sp && sp.anim && sp.anim.frame >= 0) ? sp.anim.frame + 1 : 0;
 
         case 'variables_get': return this.vars[f.VAR] === undefined ? 0 : this.vars[f.VAR];
 
@@ -792,15 +944,28 @@
     setPos(sp, x, y, drawPen) {
       if (drawPen && sp.penDown) {
         const c = this.penCtx;
-        c.strokeStyle = sp.penColor;
+        const prevAlpha = c.globalAlpha;
+        c.globalAlpha = clamp(sp.penAlpha === undefined ? 1 : sp.penAlpha, 0, 1);
+        c.strokeStyle = sp.penColor || '#3b82f6';
         c.lineWidth = Math.max(1, sp.penSize);
         c.lineCap = 'round';
         c.beginPath();
         c.moveTo(W / 2 + sp.x, H / 2 - sp.y);
         c.lineTo(W / 2 + x, H / 2 - y);
         c.stroke();
+        c.globalAlpha = prevAlpha;
       }
       sp.x = x; sp.y = y;
+    }
+
+    /** Move a sprite forward (positive) or backward (negative) in the layer order. */
+    moveLayers(sp, layers) {
+      const i = this.spriteOrder.indexOf(sp.id);
+      if (i < 0 || !isFinite(layers)) return;
+      const to = clamp(i + Math.round(layers), 0, this.spriteOrder.length - 1);
+      if (to === i) return;
+      this.spriteOrder.splice(i, 1);
+      this.spriteOrder.splice(to, 0, sp.id);
     }
 
     bounce(sp) {
@@ -884,6 +1049,8 @@
           if (i > 0) { this.spriteOrder.splice(i, 1); this.spriteOrder.unshift(sp.id); }
           return;
         }
+        case 'looks_goforward': this.moveLayers(sp, Math.abs(toNum(E('NUM')))); return;
+        case 'looks_gobackward': this.moveLayers(sp, -Math.abs(toNum(E('NUM')))); return;
         case 'looks_setsize': sp.size = clamp(toNum(E('SIZE')), 1, 2000); return;
         case 'looks_changesize': sp.size = clamp(sp.size + toNum(E('CHANGE')), 1, 2000); return;
         case 'looks_show': sp.visible = true; return;
@@ -903,6 +1070,7 @@
         case 'sound_stopallsounds': this.stopSounds(); return;
         case 'sound_playnote': this.playNote(toNum(E('NOTE')), toNum(E('BEATS'))); return;
         case 'sound_setvolume': this.volume = clamp(toNum(E('VOLUME')), 0, 100) / 100; return;
+        case 'sound_changevolume': this.volume = clamp(this.volume * 100 + toNum(E('DELTA')), 0, 100) / 100; return;
 
         // ---- Events
         case 'events_broadcast': this.startHats('broadcast', f.MSG); return;
@@ -914,6 +1082,24 @@
 
         // ---- Control
         case 'control_wait': yield { wait: Math.max(0, toNum(E('SECS'))) }; return;
+        case 'control_warp': {
+          // Run the body inside ONE screen refresh. Plain loop yields are skipped;
+          // real waits still pause the script and are forwarded to the normal scheduler.
+          const inner = this.runSeq(block.body || [], thread);
+          let spins = 0;
+          while (!thread.dead) {
+            const r = inner.next(this.now);
+            if (r.done) break;
+            const v = r.value;
+            if (v && typeof v === 'object' && (v.wait != null || v.until)) {
+              yield v;
+              spins = 0;
+              continue;
+            }
+            if (++spins >= 200000) { spins = 0; yield; } // safety: never freeze the tab on huge loops
+          }
+          return;
+        }
         case 'control_wait_until': {
           const cond = () => truthy(this.evalInput(block, 'COND', thread));
           while (!thread.dead && !cond()) yield;
@@ -981,17 +1167,34 @@
 
         // ---- Sensing
         case 'sensing_resettimer': this.timerStart = this.now; return;
+        case 'sensing_ask': {
+          const q = toStr(E('QUESTION'));
+          let a = '';
+          try { if (typeof global.prompt === 'function') { const r = global.prompt(q, ''); a = r === null || r === undefined ? '' : String(r); } } catch (e) { a = ''; }
+          this.answer = a;
+          return;
+        }
 
         // ---- Variables
         case 'variables_set': this.vars[f.VAR] = E('VALUE'); return;
         case 'variables_change': this.vars[f.VAR] = toNum(this.vars[f.VAR]) + toNum(E('VALUE')); return;
+        case 'variables_show': this.monitors.vars[f.VAR] = true; return;
+        case 'variables_hide': this.monitors.vars[f.VAR] = false; return;
 
         // ---- Pen
         case 'pen_clear': this.clearPen(); return;
         case 'pen_down': sp.penDown = true; return;
         case 'pen_up': sp.penDown = false; return;
         case 'pen_setcolor': sp.penColor = f.COLOR || '#3b82f6'; return;
+        case 'pen_setpenhex': { const c = toStr(E('COLOR')).trim(); if (c) sp.penColor = c; return; }
         case 'pen_setsize': sp.penSize = clamp(toNum(E('SIZE')), 1, 100); return;
+        case 'pen_changepensize': sp.penSize = clamp(sp.penSize + toNum(E('DELTA')), 1, 100); return;
+        case 'pen_settransparency': sp.penAlpha = 1 - clamp(toNum(E('VALUE')), 0, 100) / 100; return;
+        case 'pen_changetransparency': {
+          const cur = Math.round((1 - (sp.penAlpha === undefined ? 1 : sp.penAlpha)) * 100);
+          sp.penAlpha = 1 - clamp(cur + toNum(E('VALUE')), 0, 100) / 100;
+          return;
+        }
         case 'pen_stamp': if (sp.visible) this.drawSprite(this.penCtx, sp); return;
 
         // ---- Lists
@@ -1016,6 +1219,8 @@
           return;
         }
         case 'lists_clearall': this.lists[f.LIST] = []; return;
+        case 'lists_show': this.monitors.lists[f.LIST] = true; return;
+        case 'lists_hide': this.monitors.lists[f.LIST] = false; return;
 
         // ---- Arcade physics
         case 'arcade_setgravity': {
@@ -1320,6 +1525,8 @@
       });
       ctx.restore();
 
+      this.drawMonitors(ctx);
+
       if (this.flash && this.now < this.flash.until) {
         const alpha = clamp((this.flash.until - this.now) / 220, 0, 1) * 0.65;
         ctx.globalAlpha = alpha;
@@ -1369,6 +1576,85 @@
         ctx.fillStyle = '#111';
         ctx.fillText(sp.costume || '🐱', 0, 0);
       }
+      ctx.restore();
+    }
+
+    /** Variable / list monitors shown on the stage (toggle with the show/hide blocks). */
+    drawMonitors(ctx) {
+      const m = this.monitors;
+      if (!m || (!m.vars && !m.lists)) return;
+      const vars = (this.project && this.project.variables) || [];
+      const lists = (this.project && this.project.lists) || [];
+      const x = 8;
+      let y = 8;
+      ctx.save();
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      const fit = (text, maxW) => {
+        let t = String(text);
+        if (ctx.measureText(t).width <= maxW) return t;
+        while (t.length > 1 && ctx.measureText(t + '…').width > maxW) t = t.slice(0, -1);
+        return t + '…';
+      };
+
+      vars.forEach(v => {
+        if (!v || !m.vars || !m.vars[v.id]) return;
+        ctx.font = '700 11px ' + UI_FONT;
+        const label = fit(String(v.name || 'variable') + ': ' + toStr(this.vars[v.id]), 268);
+        const w = clamp(Math.ceil(ctx.measureText(label).width) + 18, 58, 292), h = 22;
+        if (y + h > H - 4) return;
+        roundRect(ctx, x, y, w, h, 7);
+        ctx.fillStyle = 'rgba(15, 23, 42, .28)'; ctx.fill();
+        roundRect(ctx, x, y - 1.5, w, h, 7);
+        ctx.fillStyle = '#ff8c1a'; ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 255, 255, .55)'; ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(label, x + 9, y - 1.5 + h / 2 + 0.5);
+        y += h + 4;
+      });
+
+      lists.forEach(l => {
+        if (!l || !m.lists || !m.lists[l.id]) return;
+        const arr = this.listArr(l.id);
+        const maxRows = 8, rows = Math.min(arr.length, maxRows);
+        const extra = arr.length > maxRows ? 1 : 0;
+        const lines = Math.max(1, rows + extra);
+        const headH = 20, rowH = 15, totalH = headH + lines * rowH + 5;
+        if (y + totalH > H - 4) return;
+        ctx.font = '700 11px ' + UI_FONT;
+        let maxW = ctx.measureText(String(l.name || 'list')).width + 24;
+        ctx.font = '600 11px ' + UI_FONT;
+        for (let i = 0; i < rows; i++) maxW = Math.max(maxW, ctx.measureText((i + 1) + '. ' + toStr(arr[i])).width + 20);
+        const w = clamp(Math.ceil(maxW), 96, 292);
+        roundRect(ctx, x, y, w, totalH, 7);
+        ctx.fillStyle = 'rgba(15, 23, 42, .28)'; ctx.fill();
+        roundRect(ctx, x, y - 1.5, w, totalH, 7);
+        ctx.fillStyle = 'rgba(255, 255, 255, .97)'; ctx.fill();
+        ctx.strokeStyle = '#ff661a'; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.save();
+        roundRect(ctx, x, y - 1.5, w, headH, 7);
+        ctx.fillStyle = '#ff661a'; ctx.fill();
+        ctx.restore();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '700 11px ' + UI_FONT;
+        ctx.fillText(fit(String(l.name || 'list'), w - 16), x + 8, y - 1.5 + headH / 2 + 0.5);
+        ctx.fillStyle = '#1e293b';
+        ctx.font = '600 11px ' + UI_FONT;
+        const baseY = y - 1.5 + headH + 2.5;
+        if (!arr.length) {
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillText('(empty)', x + 8, baseY + rowH / 2);
+        }
+        for (let i = 0; i < rows; i++) {
+          ctx.fillStyle = '#1e293b';
+          ctx.fillText(fit((i + 1) + '. ' + toStr(arr[i]), w - 16), x + 8, baseY + i * rowH + rowH / 2);
+        }
+        if (extra) {
+          ctx.fillStyle = '#64748b';
+          ctx.fillText('… ' + (arr.length - maxRows) + ' more', x + 8, baseY + rows * rowH + rowH / 2);
+        }
+        y += totalH + 5;
+      });
       ctx.restore();
     }
 

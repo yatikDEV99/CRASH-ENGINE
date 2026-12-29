@@ -47,19 +47,23 @@
     looks_nextbackdrop: 'nextBackdrop', looks_setsize: 'setSize', looks_changesize: 'changeSizeBy',
     looks_show: 'show', looks_hide: 'hide', looks_seteffect: 'setEffect', looks_changeeffect: 'changeEffect',
     looks_cleareffects: 'clearEffects', looks_front: 'goToFrontLayer', looks_back: 'goToBackLayer',
+    looks_goforward: 'goForwardLayers', looks_gobackward: 'goBackwardLayers',
+    looks_costumenumber: 'costumeNumber', looks_costumename: 'costumeName', looks_backdropnumber: 'backdropNumber', looks_backdropname: 'backdropName',
     // Sound
     sound_play: 'startSound', sound_stopallsounds: 'stopAllSounds', sound_playnote: 'playNote', sound_setvolume: 'setVolume',
+    sound_changevolume: 'changeVolumeBy', sound_volume: 'volume',
     // Events
     events_whenflagclicked: 'whenFlagClicked', events_whenkeypressed: 'whenKeyPressed', events_whenclicked: 'whenClicked',
     events_whenbroadcast: 'whenIReceive', events_broadcast: 'broadcast', events_broadcastwait: 'broadcastAndWait',
     events_whenbackdropswitch: 'whenBackdropSwitches',
     // Control
-    control_wait: 'wait', control_repeat: 'repeat', control_forever: 'forever', control_if: 'if', control_if_else: 'if',
+    control_wait: 'wait', control_repeat: 'repeat', control_forever: 'forever', control_warp: 'runWithoutScreenRefresh', control_if: 'if', control_if_else: 'if',
     control_wait_until: 'waitUntil', control_repeat_until: 'repeatUntil', control_stop: 'stop',
     control_when_clone: 'whenStartAsClone', control_create_clone: 'createClone', control_delete_clone: 'deleteThisClone',
     // Sensing
     sensing_touching: 'touching', sensing_distanceto: 'distanceTo', sensing_keypressed: 'keyPressed',
     sensing_mousedown: 'mouseDown', sensing_mousex: 'mouseX', sensing_mousey: 'mouseY', sensing_timer: 'timer', sensing_resettimer: 'resetTimer',
+    sensing_ask: 'ask', sensing_answer: 'answer', sensing_current: 'currentTime', sensing_fps: 'framesPerSecond', sensing_frametime: 'frameTimeMs',
     // Operators
     operator_add: '+', operator_subtract: '-', operator_multiply: '*', operator_divide: '/', operator_mod: '%',
     operator_round: 'round', operator_random: 'pickRandom', operator_lt: '<', operator_gt: '>', operator_equals: '==',
@@ -67,11 +71,15 @@
     operator_length: 'lengthOf', operator_contains: 'contains', operator_pow: '**',
     // Variables
     variables_set: 'setVar', variables_change: 'changeVar', variables_get: 'getVar',
+    variables_show: 'showVariable', variables_hide: 'hideVariable',
     // Lists
     lists_append: 'listAdd', lists_delete: 'listDelete', lists_insert: 'listInsert', lists_setitem: 'listSetItem',
     lists_clearall: 'listClear', lists_item: 'listItem', lists_len: 'listLength', lists_has: 'listContains', lists_index: 'listIndexOf',
+    lists_show: 'showList', lists_hide: 'hideList',
     // Pen
-    pen_clear: 'eraseAll', pen_down: 'penDown', pen_up: 'penUp', pen_setcolor: 'setPenColor', pen_setsize: 'setPenSize', pen_stamp: 'stamp',
+    pen_clear: 'eraseAll', pen_down: 'penDown', pen_up: 'penUp', pen_setcolor: 'setPenColor', pen_setpenhex: 'setPenColorValue',
+    pen_setsize: 'setPenSize', pen_changepensize: 'changePenSizeBy', pen_settransparency: 'setPenTransparency',
+    pen_changetransparency: 'changePenTransparencyBy', pen_stamp: 'stamp',
     // Arcade
     arcade_setgravity: 'setGravity', arcade_setjumppower: 'setJumpPower', arcade_jump: 'jump', arcade_setvx: 'setVelocityX',
     arcade_setvy: 'setVelocityY', arcade_changevx: 'changeVelocityXBy', arcade_changevy: 'changeVelocityYBy',
@@ -90,7 +98,8 @@
     text_reverse: 'reverseText', text_capitalize: 'capitalizeText', text_count: 'countText',
     text_number: 'numberFrom', text_word: 'wordOf',
     // Animation
-    anim_play: 'playAnimation', anim_stop: 'stopAnimation', anim_whenend: 'whenAnimationFinishes'
+    anim_play: 'playAnimation', anim_stop: 'stopAnimation', anim_whenend: 'whenAnimationFinishes',
+    anim_isplaying: 'isAnimationPlaying', anim_frame: 'animationFrame'
   };
 
   // name -> block type (only names that are usable as function calls)
@@ -155,6 +164,14 @@
     'arrowleft': 'left arrow', 'arrow left': 'left arrow', 'left': 'left arrow', 'leftarrow': 'left arrow',
     'arrowright': 'right arrow', 'arrow right': 'right arrow', 'right': 'right arrow', 'rightarrow': 'right arrow',
     'spacebar': 'space', 'return': 'enter', ' ': 'space'
+  };
+  const CURRENT_TIME_LABELS = {
+    year: 'year', month: 'month', date: 'date', dayofweek: 'day of week',
+    hour: 'hour', minute: 'minute', second: 'second', days2000: 'days since 2000'
+  };
+  const CURRENT_TIME_KEYS = {
+    year: 'year', month: 'month', date: 'date', day: 'dayofweek', dayofweek: 'dayofweek', weekday: 'dayofweek',
+    hour: 'hour', minute: 'minute', second: 'second', days2000: 'days2000', daysince2000: 'days2000', dayssince2000: 'days2000'
   };
   const MATH_OPS = {
     'sqrt': 'sqrt', 'square root': 'sqrt', 'root': 'sqrt',
@@ -235,6 +252,10 @@
     switch (fdef.from) {
       case 'messages': case 'keys': case 'sounds': case 'effects': case 'stop': case 'animmodes':
         return quote(value === undefined || value === null ? '' : value);
+      case 'currenttime': {
+        const label = CURRENT_TIME_LABELS[value];
+        return quote(label !== undefined ? label : (value === undefined || value === null ? '' : value));
+      }
       case 'animations': return quote(ctx.animNames[value] !== undefined ? ctx.animNames[value] : String(value === undefined || value === null ? '' : value));
       case 'touching': case 'otherSprites': case 'clones':
         return quote(targetName(value, ctx));
@@ -377,6 +398,11 @@
         return;
       case 'control_forever':
         lines.push(sp + 'forever(() => {');
+        emitBlock(b.body || [], ind + 1, ctx, lines);
+        lines.push(sp + '});');
+        return;
+      case 'control_warp':
+        lines.push(sp + 'runWithoutScreenRefresh(() => {');
         emitBlock(b.body || [], ind + 1, ctx, lines);
         lines.push(sp + '});');
         return;
@@ -821,6 +847,11 @@
         if (/^#[0-9a-fA-F]{6}$/.test(raw)) return raw.toLowerCase();
         this.err('Unknown flash color "' + raw + '" — use a hex color like "#ffffff" or white, red, yellow, green, blue, purple', tok);
       }
+      case 'currenttime': {
+        const m = CURRENT_TIME_KEYS[raw.toLowerCase().replace(/[\s_-]+/g, '')];
+        if (!m) this.err('currentTime(...) expects "year", "month", "date", "day of week", "hour", "minute", "second" or "days since 2000"', tok);
+        return m;
+      }
       default: return raw;
     }
   };
@@ -1224,6 +1255,12 @@
         if (args.length !== 1) this.err('forever(...) expects one code body: forever(() => { ... })', t);
         const b = this.newBlock(type);
         b.body = this.arrowCode(args[0], t, 'forever');
+        return b;
+      }
+      case 'control_warp': {
+        if (args.length !== 1) this.err('runWithoutScreenRefresh(...) expects one code body: runWithoutScreenRefresh(() => { ... })', t);
+        const b = this.newBlock(type);
+        b.body = this.arrowCode(args[0], t, 'runWithoutScreenRefresh');
         return b;
       }
       case 'control_wait_until': {

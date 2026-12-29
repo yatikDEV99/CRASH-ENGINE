@@ -139,7 +139,20 @@ node server/test-js-code.js
 * **🔤 Text** category: `show text %TEXT at x %X y %Y`, `show text … for %SECS seconds`, `clear all stage text`, and text helpers — `repeat text %TEXT %TIMES times`, `reverse text %TEXT`, `capitalize text %TEXT`, `count %PART in %TEXT`, `number from %TEXT`, `word %N of %TEXT`. Stage text is big, white with a dark outline, wrapped and centered at stage coordinates (x right, y up); it is cleared by `clear all stage text`, by ⏹ stop, or when its timer runs out.
 * **🎞️ Animation** category: `play animation [ANIM] [MODE]` (mode `as set`, `loop`, `once`), `stop animation`, and the hat `when animation finishes`. Animations are frame-by-frame like MakeCode Arcade — each frame is an emoji or a painted image from your project — and are stored in the project as `animations: [{ id, name, fps, loop, frames }]` (fps 1–60, up to 48 frames, up to 40 in the editor / 20 from the AI).
 
-The block language now has **153 blocks** (up from 141).
+### Speed, Turbo, debugger & 24 more blocks
+
+* **Stage speed (⚙ next to the stage).** Pick 15 / 30 / 60 / 120 / 144 FPS, type any custom 10–240 FPS, or choose **⚡ Turbo**. The value is saved as `stage.fps` inside the project (`60` is normal; `0` = Turbo) and also applies in My Projects and published games. When a cap is lower than the screen refresh the runtime skips frames to hit the target; Turbo keeps running extra logic steps inside an ~8 ms budget on every screen frame (max 12 substeps, physics time stays real).
+* **⚡ Turbo badge + 📊 live debugger.** In Turbo the stage shows a `⚡ Turbo` badge and the settings button turns into ⚡. The debugger overlay (also auto-opened with `?debug=1` in the editor URL) shows target mode, measured real FPS, logic steps/s, live threads, clones, sprite instances and run status, refreshed four times a second.
+* **Control — `run without screen refresh`** (`warp` in the AI language, `runWithoutScreenRefresh(() => { ... })` in JavaScript view): runs the whole C-block inside one screen refresh, so loops finish instantly instead of one step per frame. Real waits inside are still respected, and a 200,000-iteration safety yield keeps huge loops from freezing the tab.
+* **Sensing**: `ask %QUESTION and wait` (uses a prompt dialog), `answer` reporter, `current [TYPE]` reporter with year / month / date / day of week / hour / minute / second / days since 2000, `frames per second` and `frame time (ms)` reporters.
+* **Looks**: `go forward %NUM layers`, `go backward %NUM layers`, and reporters `costume number`, `costume name`, `backdrop number`, `backdrop name`.
+* **Sound**: `change volume by %DELTA`, `volume %` reporter.
+* **Pen**: `set pen color to %COLOR` with any hex / named colour from a text reporter, `change pen size by %DELTA`, `set pen transparency to %VALUE %`, `change pen transparency by %VALUE %` (0 = solid, 100 = invisible).
+* **Animation**: `animation playing?` boolean and `current animation frame` reporter (1-based, 0 when stopped).
+* **Variables / Lists**: `show variable`, `hide variable`, `show list`, `hide list` paint live monitors on the stage; monitors are stored in `project.stage.monitors` and drawn top-left (lists show up to 8 rows plus a "… more" line).
+* AI builder and JavaScript view understand every one of these blocks (aliases `warp`, `ask`, `answer`, `current`, `fps`, `frametime`, `goforward`, `gobackward`, `costumenumber`, `costumename`, `backdropnumber`, `backdropname`, `changevolume`, `volume`, `setpenhex`, `changepensize`, `settransparency`, `changetransparency`, `isplaying`, `frame`, `showvar`, `hidevar`, `showlist`, `hidelist`; optional top-level `fps` in AI JSON).
+
+The block language now has **177 blocks** (up from 153).
 
 ---
 
@@ -195,6 +208,8 @@ Run the compiler test suite (97 checks: aliases, manual completeness, text/anima
 
 ```bash
 node server/test-ai-code.js
+node server/test-js-code.js
+node server/test-runtime-extra.js
 ```
 
 ---
@@ -255,7 +270,7 @@ css/ai-widget.css        credits chip + floating AI widget
 css/owner.css            owner panel
 js/config.js             site name, store endpoint, namespace
 js/blocks.js             block definitions
-js/runtime.js            game runtime (canvas, physics, clones, pen, sounds, lists, notes, stage text, animations)
+js/runtime.js            game runtime (canvas, physics, clones, pen, sounds, lists, notes, stage text, animations, FPS/Turbo, warp, monitors, debugger stats)
 js/js-code.js            JavaScript view: blocks <-> JavaScript compiler (window.CrashCode)
 js/assets.js             emoji / pixel art library
 js/painter.js            pixel-art editor
@@ -276,6 +291,7 @@ server/keys.json         YOUR secrets (git-ignored, never ship)
 server/data/             ledger + local data (git-ignored)
 server/test-ai-code.js   compiler unit tests
 server/test-js-code.js   JavaScript view unit tests (blocks <-> JavaScript round-trips)
+server/test-runtime-extra.js runtime tests (Turbo/FPS cap, warp, ask/answer, time, layers, pen extras, monitors, animation reporters)
 Dockerfile               Railway image (site + server), secrets come from env at runtime
 .dockerignore            keeps secrets/local data/README out of the image
 .railwayignore           keeps secrets/local data/static mirror out of railway up

@@ -37,7 +37,8 @@
   // Blocks whose auto-derived alias would collide with another block get an explicit alias.
   const ALIAS_OVERRIDE = {
     pen_setsize: 'pensize', text_show: 'textshow', text_showfor: 'textshowfor',
-    text_clear: 'textclear', text_repeat: 'textrepeat', anim_play: 'animplay', anim_stop: 'animstop'
+    text_clear: 'textclear', text_repeat: 'textrepeat', anim_play: 'animplay', anim_stop: 'animstop',
+    variables_show: 'showvar', variables_hide: 'hidevar', lists_show: 'showlist', lists_hide: 'hidelist'
   };
 
   // ---- alias + argument tables derived from BLOCK_DEFS ----------------------
@@ -127,6 +128,18 @@
     '#a855f7': '#a855f7', 'purple': '#a855f7', '🟣 purple': '#a855f7'
   };
 
+  const CURRENT_TIME_FIELDS = {
+    'year': 'year', 'month': 'month', 'date': 'date', 'day': 'dayofweek', 'weekday': 'dayofweek', 'day of week': 'dayofweek', 'dayofweek': 'dayofweek',
+    'hour': 'hour', 'minute': 'minute', 'second': 'second',
+    'days since 2000': 'days2000', 'days2000': 'days2000', 'daysince2000': 'days2000', 'dayssince2000': 'days2000'
+  };
+  function cleanFps(raw) {
+    if (raw === undefined || raw === null || raw === '') return 60;
+    const n = Math.round(Number(raw));
+    if (!isFinite(n)) return 60;
+    if (n <= 0) return 0;
+    return clamp(n, 10, 240);
+  }
   function cleanBackdrop(raw) {
     const c = cleanText(raw, 30).toLowerCase();
     for (const b of Blocks.BACKDROPS) {
@@ -164,7 +177,7 @@
       title: cleanText(payload.title, 60) || 'AI Game',
       description: cleanText(payload.description, 240),
       logo: cleanLogo(payload.logo),
-      stage: { backdrop: cleanBackdrop(payload.backdrop) },
+      stage: { backdrop: cleanBackdrop(payload.backdrop), fps: cleanFps(payload.fps) },
       variables: [],
       lists: [],
       broadcasts: [],
@@ -291,8 +304,13 @@
       if (!item || typeof item !== 'object') return;
       const name = cleanText(item.name, 30);
       if (!name) return;
-      const a = ctx.ensureAnim(name);
-      if (!a) return;
+      // Declared animations are created silently (only references to undefined ones warn).
+      const key = name.toLowerCase();
+      let a = p.animations.find(x => x.name.toLowerCase() === key || x.id.toLowerCase() === key);
+      if (!a) {
+        a = { id: ctx.newId('a_' + idSlug(name)), name: name, fps: 8, loop: true, frames: ['😀', '😃', '😄'] };
+        p.animations.push(a);
+      }
       const rawFrames = Array.isArray(item.frames) ? item.frames : [];
       const frames = [];
       rawFrames.forEach(v => {
@@ -514,6 +532,7 @@
         case 'mathops': return MATH_OPS[cleanText(text, 20).toLowerCase()] || 'sqrt';
         case 'bitops': return BIT_OPS[cleanText(text, 20).toLowerCase()] || 'and';
         case 'flashcolors': return FLASH_COLORS[cleanText(text, 20).toLowerCase()] || '#ffffff';
+        case 'currenttime': return CURRENT_TIME_FIELDS[cleanText(text, 24).toLowerCase().replace(/\s+/g, ' ')] || 'year';
         default: return text;
       }
     }
@@ -582,6 +601,7 @@
     if (project.description) out.description = project.description;
     if (project.logo) out.logo = project.logo;
     out.backdrop = (project.stage && project.stage.backdrop) || 'sky';
+    if (project.stage && project.stage.fps !== undefined && cleanFps(project.stage.fps) !== 60) out.fps = cleanFps(project.stage.fps);
     if ((project.variables || []).length) {
       out.variables = project.variables.map(v => {
         const item = { name: v.name };
@@ -702,6 +722,7 @@
     out.push('- sprites: 1–20, drawn in list order (first = back, last = front). x: -240 (left) to 240 (right). y: -180 (bottom) to 180 (top). Ground is y=-140. size 100 = normal. costume = one emoji (any emoji works, e.g. 🐱 🚀 🍎 ⭐ 👾 🧱 🏀 🎈 🔥 💎 👻 🚗). direction 90=right, 0=up, 180=left, -90=down.');
     out.push('- scripts: a list of scripts; each script is a list of blocks starting with a hat. A script that does not start with a hat gets "when 🏁 clicked" automatically. Several hats in one list are split into separate scripts.');
     out.push('- backdrop: sky | sunset | night | space | forest | candy | white');
+    out.push('- speed (optional): "fps": 60 normal (10–240 allowed), or 0 for Turbo mode (many logic steps each screen frame).');
     out.push('- sounds: pop, coin, jump, laser, powerup, win, lose, hurt, whoosh, blip');
     out.push('- keys: space, up arrow, down arrow, left arrow, right arrow, enter, any, a–z (single letters)');
     out.push('- effects: ghost, brightness   ·   pen color: "#rrggbb"   ·   flash colors: #ffffff #ef4444 #facc15 #22c55e #38bdf8 #a855f7   ·   stop target: all | this | others');
@@ -714,12 +735,17 @@
     out.push('- Lists: declare "lists":[{"name":"items","items":["a","b"]}]. Blocks: ["append",value,"items"], ["insert",value,index,"items"], ["setitem",index,"items",value], ["delete",index,"items"], ["clearall","items"], ["item",index,"items"] (1-based), ["len","items"], ["has","items",value], ["index","items",value] (position or 0). Lists are created automatically when used.');
     out.push('- Animations (frame-by-frame, like MakeCode Arcade): declare "animations":[{"name":"walk","fps":8,"loop":true,"frames":["🚶","🏃","🚶","🧍"]}]. Each frame is one emoji; fps 1–60; 1–48 frames; up to 20 animations. Play: ["animplay","walk","loop"] (mode auto | loop | once); ["animstop"] stops and restores the old costume. A "once" animation fires ["whenend"] on that sprite when it finishes. Great for walking heroes, spinning coins, explosions and flashing enemies.');
     out.push('- Stage text: ["textshow","Hello!",0,80] shows big text on the stage (x right, y up); ["textshowfor","Ready?",0,0,2] shows it for some seconds; ["textclear"] clears all stage text. Text helpers: ["textrepeat","ha",3] → "hahaha"; ["reverse","abc"] → "cba"; ["capitalize","hello world"] → "Hello World"; ["count","a","banana"] → 3; ["number","42"] → 42; ["word",2,"hello world"] → "world".');
+    out.push('- Input & time: ["ask","What is your name?"] waits for typed input; ["answer"] reads it. ["current","year"] reads the clock — year, month, date, day of week, hour, minute, second or days since 2000.');
+    out.push('- Monitors & speed: ["showvar","score"] / ["hidevar","score"] and ["showlist","items"] / ["hidelist","items"] paint live variable/list monitors in the stage corner. ["fps"] and ["frametime"] report measured speed.');
+    out.push('- Layers, looks & sound: ["goforward",1] / ["gobackward",1] move a sprite layers; reporters ["costumenumber"], ["costumename"], ["backdropnumber"], ["backdropname"], ["volume"], ["isplaying"], ["frame"]. ["changevolume",-10] adjusts volume.');
+    out.push('- Pen extras: ["setpenhex","#ff8800"] sets any hex/named color from a reporter, ["changepensize",1], ["settransparency",0] (0 solid–100 invisible), ["changetransparency",10].');
     out.push('- C-blocks take their inner stacks as extra array arguments AFTER the normal arguments, in the order shown as [+body] / [+else]:');
     out.push('  if          → ["if", condition, [ ...then blocks... ]]');
     out.push('  if_else     → ["if_else", condition, [ ...then... ], [ ...else... ]]');
     out.push('  repeat      → ["repeat", times, [ ...body... ]]');
     out.push('  forever     → ["forever", [ ...body... ]]');
     out.push('  repeat_until → ["repeat_until", condition, [ ...body... ]]');
+    out.push('  warp        → ["warp", [ ...body... ]]   (runs the whole body in ONE screen refresh — loops finish instantly; ["wait"] / ["wait_until"] still wait)');
     out.push('- Sprite targets (touching, when_touching, pointtowards, create_clone): another sprite\'s NAME, or "_edge" / "_mouse_" (touching), "_mouse_" (pointtowards), "_myself_" (create_clone).');
     out.push('- Every block returns/starts a script: hats (shape hat) can only start a script.');
     out.push('');
@@ -748,7 +774,8 @@
     out.push('- Shooter recipe: player at the bottom; ["create_clone"] of a bullet sprite on space; bullet clone moves up every frame and deletes itself at y > 190; when bullet touches an enemy the enemy loses a life or is re-positioned, the bullet is deleted, score +1; a spawner loop creates enemies at random x near the top.');
     out.push('- Drawing / painting recipe: a sprite with a pen (["setgravity",0], ["pensize",6]) → ["whenflagclicked"] then ["forever", [["if", ["mousedown"], [["gotoxy", ["mousex"], ["mousey"]], ["down"]]], ["if", ["not", ["mousedown"]], [["up"]]]]]; add ["setcolor", ["join","#", ...]] or a color variable to change ink, and a second script ["whenkeypressed","c"] → ["clear"] to wipe the canvas. Do not add gravity to the painter sprite.');
     out.push('- Pong recipe: ball with ["setvx","setvy"] and bounce back when touching paddles ("when_touching" or if touching), score when the ball passes the left/right edge; player paddle follows keys or mouse x.');
-    out.push('- Animation recipe: declare a hero animation (e.g. walk frames ["🚶","🏃","🚶","🧍"]) and play it when moving: ["if", ["keypressed","right arrow"], [["setvx",150], ["animplay","walk","loop"]]] else ["setvx",0] and ["animstop"] so the hero rests when standing still. Use a separate one-shot animation (loop:false) for coins, hits or explosions and end its script with ["whenend", [["hide"]]] or ["whenend", [["delete_clone"]]].');
+    out.push('- Animation recipe: declare a hero animation (e.g. walk frames ["🚶","🏃","🚶","🧍"]) and play it when moving: ["if", ["keypressed","right arrow"], [["setvx",150], ["animplay","walk","loop"]]] else ["setvx",0] and ["animstop"] so the hero rests when standing still. Use a separate one-shot animation (loop:false) for coins, hits or explosions and end its script with ["whenend", [["hide"]]] or ["whenend", [["delete_clone"]]]. Check ["isplaying"] and ["frame"] for animation-driven logic.');
+    out.push('- Warp recipe: wrap heavy number-crunching or hundreds of pen stamps in ["warp", [ ... ]] so they finish in a single frame instead of one loop step per frame. Use ["showvar","score"] at flag click so players see the score on stage.');
     out.push('- HUD text recipe: use ["textshow", ["join","Score: ",["get","score"]], 0, 160] after changing score to keep a big readable title, or ["textshowfor","You win!",0,0,2] for a timed announcement, then ["textclear"].');
     out.push('- Initialize every variable and position under ["whenflagclicked"]. Use ["wait", seconds] to pace loops. Avoid many clones running empty forever loops.');
     out.push('- Make it polished and fun: a title, matching backdrop, emoji art, sounds, clear score + win/lose feedback; usually 2–8 sprites and 30–250 blocks. Never exceed 900 blocks.');

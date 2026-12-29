@@ -1997,6 +1997,7 @@
 
   function reloadRuntime() {
     if (rt) rt.load(project);
+    updateStageSpeedUI();
   }
 
   function onSpriteListClick(e) {
@@ -2117,6 +2118,10 @@
     if (bgStore) bgStore.addEventListener('click', openBackdropStore);
     const bgPaint = $('btn-bg-paint');
     if (bgPaint) bgPaint.addEventListener('click', paintBackdrop);
+    const dbg = $('btn-debug');
+    if (dbg) dbg.addEventListener('click', () => toggleDebugPanel());
+    const speed = $('btn-stage-settings');
+    if (speed) speed.addEventListener('click', openStageSettings);
   }
 
   function toggleFullscreen() {
@@ -2124,6 +2129,118 @@
     if (!card) return;
     card.classList.toggle('fullscreen');
     $('btn-fullscreen').textContent = card.classList.contains('fullscreen') ? '✕' : '⛶';
+  }
+
+  // ---- stage speed (FPS / Turbo) + live debugger ------------------------------
+  let debugTimer = null;
+
+  function updateStageSpeedUI() {
+    const badge = $('stage-speed'), btn = $('btn-stage-settings');
+    const fps = rt ? rt.stageFps : 60;
+    if (badge) badge.hidden = fps !== 0;
+    if (btn) {
+      btn.textContent = fps === 0 ? '⚡' : '⚙';
+      btn.title = fps === 0 ? 'Stage speed: Turbo (no FPS limit) — click to change' : 'Stage speed: ' + fps + ' FPS — click to change';
+      btn.classList.toggle('active', fps === 0);
+    }
+  }
+
+  function applyStageFps(fps) {
+    const before = snapshot();
+    const v = rt ? rt.setFps(fps) : fps;
+    project.stage = project.stage || {};
+    project.stage.fps = v;
+    commitEdit(before);
+    updateStageSpeedUI();
+    return v;
+  }
+
+  function openStageSettings() {
+    const current = rt ? rt.stageFps : 60;
+    const presets = [
+      { v: 15, l: '15 FPS', d: 'Slow & steady — retro feel' },
+      { v: 30, l: '30 FPS', d: 'Half speed, light on CPU' },
+      { v: 60, l: '60 FPS', d: 'Standard — one step per frame' },
+      { v: 120, l: '120 FPS', d: 'Fast — for high-refresh screens' },
+      { v: 144, l: '144 FPS', d: 'Extra smooth on 144 Hz displays' },
+      { v: 0, l: '⚡ Turbo', d: 'No FPS limit — many logic steps every frame' }
+    ];
+    const grid = el('div', { class: 'fps-grid' });
+    presets.forEach(p => {
+      grid.appendChild(el('button', {
+        type: 'button', class: 'fps-opt' + (p.v === current ? ' active' : ''), 'data-fps': String(p.v)
+      }, el('b', null, p.l), el('span', null, p.d)));
+    });
+    const customInput = el('input', {
+      type: 'number', min: '10', max: '240', step: '1', value: String(current === 0 ? 60 : current),
+      'aria-label': 'Custom frames per second'
+    });
+    const applyBtn = el('button', { type: 'button', class: 'btn ghost-dark small' }, 'Set FPS');
+    const sync = () => {
+      const cur = rt ? rt.stageFps : 60;
+      grid.querySelectorAll('.fps-opt').forEach(b => b.classList.toggle('active', Number(b.dataset.fps) === cur));
+      if (cur !== 0) customInput.value = String(cur);
+    };
+    grid.addEventListener('click', e => {
+      const btn = e.target.closest('[data-fps]');
+      if (!btn) return;
+      applyStageFps(Number(btn.dataset.fps));
+      sync();
+    });
+    const applyCustom = () => {
+      let n = Math.round(Number(customInput.value));
+      if (!isFinite(n)) n = 60;
+      n = Math.max(10, Math.min(240, n));
+      customInput.value = String(n);
+      applyStageFps(n);
+      sync();
+    };
+    applyBtn.addEventListener('click', applyCustom);
+    customInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); applyCustom(); } });
+
+    const content = el('div', { class: 'stage-settings' },
+      el('h2', null, 'Stage speed'),
+      el('p', { class: 'muted' }, 'Choose how fast the stage refreshes. Your choice is saved inside the project, so it also runs in My Projects and published games.'),
+      grid,
+      el('div', { class: 'fps-custom-row' },
+        el('label', { class: 'form-row' }, 'Custom FPS (10–240)', customInput),
+        applyBtn
+      ),
+      el('p', { class: 'note' }, '⚡ Turbo runs extra logic steps inside an ~8 ms budget on every screen frame instead of waiting for the next frame — ideal for heavy loops, physics, clones and procedural generation. Combine it with “run without screen refresh” in the Control category, and open the 📊 debugger to watch real FPS and logic steps/s.'),
+      el('div', { class: 'modal-actions' },
+        el('button', { class: 'btn primary', type: 'button', onclick: closeModal }, 'Done')
+      )
+    );
+    openModal(content);
+  }
+
+  function renderDebugPanel() {
+    const panel = $('stage-debug');
+    if (!panel || panel.hidden || !rt) return;
+    const s = rt.getStats();
+    panel.innerHTML = '';
+    panel.appendChild(el('div', { class: 'dbg-title' }, s.turbo ? '⚡ Turbo mode' : '🎯 ' + s.targetFps + ' FPS target'));
+    panel.appendChild(el('div', { class: 'dbg-row' }, el('span', null, 'Real speed'), el('b', null, s.fps.toFixed(1) + ' fps')));
+    if (s.stepsPerSecond > 0) {
+      panel.appendChild(el('div', { class: 'dbg-row' }, el('span', null, 'Logic speed'), el('b', { class: s.stepsPerSecond > s.fps * 1.6 ? 'dbg-turbo' : '' }, s.stepsPerSecond + ' steps/s')));
+    }
+    panel.appendChild(el('div', { class: 'dbg-row' }, el('span', null, 'Threads'), el('b', null, String(s.threads))));
+    panel.appendChild(el('div', { class: 'dbg-row' }, el('span', null, 'Clones'), el('b', null, String(s.clones))));
+    panel.appendChild(el('div', { class: 'dbg-row' }, el('span', null, 'Instances'), el('b', null, String(s.sprites))));
+    panel.appendChild(el('div', { class: 'dbg-row' }, el('span', null, 'Status'), el('b', null, s.running ? '▶ running' : '⏹ stopped')));
+  }
+
+  function toggleDebugPanel(force) {
+    const panel = $('stage-debug'), btn = $('btn-debug');
+    if (!panel) return;
+    const show = typeof force === 'boolean' ? force : panel.hidden;
+    panel.hidden = !show;
+    if (btn) btn.classList.toggle('active', show);
+    if (debugTimer) { clearInterval(debugTimer); debugTimer = null; }
+    if (show) {
+      renderDebugPanel();
+      debugTimer = setInterval(renderDebugPanel, 250);
+    }
   }
 
   // ============================================================================
@@ -2841,6 +2958,7 @@
     animSelFrame = 0;
     stopAnimPlay();
     if (rt) rt.load(project);
+    updateStageSpeedUI();
     renderAll();
   }
 
@@ -3029,7 +3147,9 @@
     try {
       if (global.CrashAuth && typeof global.CrashAuth.ensureOwnerAccount === 'function') global.CrashAuth.ensureOwnerAccount();
     } catch (e) { /* never block the editor on this */ }
+    const autoDebug = new URLSearchParams(location.search).get('debug') === '1';
     loadInitialProject();
+    if (autoDebug) toggleDebugPanel(true);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
